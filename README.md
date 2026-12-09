@@ -49,7 +49,7 @@ AC63 系列通用蓝牙SDK 固件程序
 
   v0.0.2 穿戴板使用 PA1 电源键、PA7 红灯、PA8 蓝灯，PB7 接 M601。PCB 为 27 × 18.5 mm 四层板，采用板载陶瓷天线。打样前请核对装配说明中的 D4 天线保护管选型。
 
-  [PCB、BOM 与装配说明](apps/rider_core_temp/hardware/README.md) · [3D 打印清单](apps/rider_core_temp/hardware/Rider-JLC3DP-list.csv) · [整机装配视频](apps/rider_core_temp/hardware/render/Rider-assembly.mp4)
+  原理图、PCB 和面板在嘉立创 EDA 专业版中 Kay Team 的 Rider CoreTemp 全在线工程维护。[PCB、BOM 与装配说明](apps/rider_core_temp/hardware/README.md) · [3D 打印清单](apps/rider_core_temp/hardware/Rider-JLC3DP-list.csv) · [整机装配视频](apps/rider_core_temp/hardware/render/Rider-assembly.mp4)
 
 * 微信小程序调试台 : [Rider CoreTemp Debug](./wechat_miniprogram/rider_core_temp_debug)，连接 Rider 固件的 `0x2110/0x2111` 调试服务，按 200 ms 接收最新温度快照并导出 CSV。
 

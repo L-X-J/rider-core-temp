@@ -52,6 +52,8 @@ Rider CoreTemp 的电源手势由 `apps/rider_core_temp/modules/power/rider_powe
 
 Rider 产品固件版本的唯一真相源是 `apps/rider_core_temp/include/rider_core_temp.h` 中的 `RIDER_CORE_TEMP_FIRMWARE_VERSION`，格式必须为 SemVer。任何包含 Rider 固件源码、板级配置或固件构建配置的推送，必须在推送前递增该版本（至少递增 patch，或按变更语义提升 minor/major），且不得复用已经烧录过的版本号；启动串口日志和 BLE Device Information `0x2A26` 必须直接引用该宏，不得复制独立版本常量。版本变化必须同步 Rider 模块说明、调试说明和算法记录。
 
+Rider CoreTemp 的原理图、PCB 和面板只在嘉立创 EDA 专业版中 Kay Team 的 Rider CoreTemp 全在线工程维护。Codex 修改前须按[硬件协作规则](apps/rider_core_temp/hardware/README.md#eda-协作)核对工程和目标文档。
+
 Rider CoreTemp 产品 PCB 的蓝牙天线（ANT1）必须使用顺络 SLDA31-2R450G-S2TF（立创料号 C6807751）。后续原理图、PCB、BOM 和采购清单均以该料号为准。当前打样板为 `PCB v0.0.3-SL`，详见 [Rider CoreTemp 硬件说明](apps/rider_core_temp/hardware/README.md)。
 
 ## 代码复用与注释

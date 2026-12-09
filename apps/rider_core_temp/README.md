@@ -33,7 +33,7 @@ apps/rider_core_temp/
 
 | 用途 | 文件 |
 |---|---|
-| PCB 打板与贴片 | ANT1 必须使用顺络 C6807751。打开 `PCB v0.0.3-SL` 导出 Gerber、BOM 和贴片坐标。[嘉立创 EDA 主工程](hardware/eda/Rider%20CoreTemp.eprj3) |
+| PCB 打板与贴片 | 按 [EDA 协作规则](hardware/README.md#eda-协作)打开 Kay Team 的 Rider CoreTemp 全在线工程。核对打样文档 `PCB v0.0.3-SL` 及 ANT1 的顺络料号 C6807751，再导出 Gerber、BOM 和贴片坐标。 |
 | v0.0.3 外壳打样 | [外壳打印包](hardware/mechanical/v0.0.3/Rider-v0.0.3-print.zip) · [装配图集（PDF）](hardware/mechanical/v0.0.3/Rider-CoreTemp-v0.0.3-装配图集.pdf) · [M601 铜片贴肤装配说明](hardware/README.md#v003-紧凑充电版) |
 | 旧版打样与采购记录 | [v0.0.2 硬件资料](hardware/README.md#v002-打样与装配记录) |
 
