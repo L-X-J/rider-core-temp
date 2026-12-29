@@ -4,11 +4,11 @@
 
 **A cycling temperature sensor that clips onto a chest strap and connects to a bike computer and a phone at the same time.**
 
-[简体中文](README.md) · [Android APK](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/ICXL-RTemp-1.1.0-arm64-release.apk) · [Firmware](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [Enclosure](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE protocol](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md)
+[简体中文](README.md) · [Android APK 1.1.0](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/ICXL-RTemp-1.1.0-arm64-release.apk) · [Firmware](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [Enclosure](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE protocol](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md)
 
-<img src="https://raw.githubusercontent.com/L-X-J/rider-core-temp/rider-freeze-20261209/apps/rider_core_temp/hardware/render/Product.png" width="65%" alt="Rider chest strap clip and skin probe"> <img src="https://raw.githubusercontent.com/L-X-J/rider-core-temp/rider-freeze-20261209/outputs/rider-companion-1.1.0/device-demo.png" width="20.7%" alt="Simulated readings in the Flutter companion app">
+<img src="hardware/render/Rider-Compact-v0.0.3.png" width="70%" alt="Rider v0.0.3 compact enclosure with strap clip, USB-C port and copper skin contact"> <img src="docs/images/temperature.png" width="22.6%" alt="App 1.5.2 showing the temperature dial, heart rate and sensor battery">
 
-<sub>Early enclosure render and simulated readings in app 1.1.0.</sub>
+<sub>Front and back of the v0.0.3 enclosure, rendered from the assembly model. App 1.5.2 shows simulated readings and a sample firmware version. The public test APK is version 1.1.0.</sub>
 
 </div>
 
@@ -18,10 +18,16 @@ A GT-M601 probe measures skin temperature. An AC6321A4 transmits readings over B
 
 ## Try the app
 
-- **Without hardware** — Open the [Android ARM64 test APK](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/ICXL-RTemp-1.1.0-arm64-release.apk), choose **Download raw file**, verify the [SHA-256 digest](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/SHA256SUMS) and install it on Android 10 or later. Select **体验模拟设备** on the scan screen to try the demo. The APK uses a debug signature.
+- **Without hardware** — Open the [Android ARM64 test APK 1.1.0](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/ICXL-RTemp-1.1.0-arm64-release.apk), choose **Download raw file**, verify the [SHA-256 digest](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/SHA256SUMS) and install it on Android 10 or later. Select **体验模拟设备** on the scan screen to try the demo. The APK uses a debug signature.
 - **With a sensor** — Allow Bluetooth scanning and connect to `ICXL-RTemp`. See the [DURA notes](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入) to check heart rate forwarding.
 
-## Match the hardware and software
+## PCB v0.0.6 preview
+
+![Front and back of the v0.0.6 PCB](hardware/pcb/v0.0.6/Rider-v0.0.6-Preview.png)
+
+This is a fabrication preview of the v0.0.6 prototype. R6 moved to the underside and the battery pad positions changed. Fit with the v0.0.3 enclosure shown above still needs testing. The public fabrication files below cover earlier boards.
+
+## Public hardware and software files
 
 The wearable files below are pinned to [`rider-freeze-20261209`](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209), a public snapshot of [`dev`](https://github.com/L-X-J/rider-core-temp/tree/dev). The default branch `master` contains [earlier development board firmware](apps/rider_core_temp/README.md) with a different pinout.
 
