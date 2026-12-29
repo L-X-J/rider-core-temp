@@ -4,11 +4,11 @@
 
 **A cycling temperature sensor that clips onto a chest strap and connects to a bike computer and a phone at the same time.**
 
-[简体中文](README.md) · [Android APK 1.1.0](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/ICXL-RTemp-1.1.0-arm64-release.apk) · [Firmware](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [Enclosure](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE protocol](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md)
+[简体中文](README.md) · [Android 1.5.2](docs/android-signing.md) · [Firmware](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [Enclosure](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE protocol](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md)
 
 <img src="hardware/render/Rider-Compact-v0.0.3.png" width="70%" alt="Rider v0.0.3 compact enclosure with strap clip, USB-C port and copper skin contact"> <img src="docs/images/temperature.png" width="22.6%" alt="App 1.5.2 showing the temperature dial, heart rate and sensor battery">
 
-<sub>Front and back of the v0.0.3 enclosure, rendered from the assembly model. App 1.5.2 shows simulated readings and a sample firmware version. The public test APK is version 1.1.0.</sub>
+<sub>Front and back of the v0.0.3 enclosure, rendered from the assembly model. App 1.5.2 shows simulated readings and a sample firmware version.</sub>
 
 </div>
 
@@ -18,7 +18,8 @@ A GT-M601 probe measures skin temperature. An AC6321A4 transmits readings over B
 
 ## Try the app
 
-- **Without hardware** — Open the [Android ARM64 test APK 1.1.0](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/ICXL-RTemp-1.1.0-arm64-release.apk), choose **Download raw file**, verify the [SHA-256 digest](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/SHA256SUMS) and install it on Android 10 or later. Select **体验模拟设备** on the scan screen to try the demo. The APK uses a debug signature.
+- **Install Android 1.5.2** — Sign in to GitHub, open [Android release APK](https://github.com/L-X-J/rider-core-temp/actions/workflows/android-release.yml) and download `rider-core-temp-android-arm64-release` from the latest successful `master` run. Use an ARM64 phone running Android 10 or later. [Verify the certificate](docs/android-signing.md) before installing. If you used an older test build, export your data before uninstalling it.
+- **Without hardware** — Run the [Android app](mobile/) in demo mode using the commands below to explore simulated readings and charts.
 - **With a sensor** — Allow Bluetooth scanning and connect to `ICXL-RTemp`. See the [DURA notes](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入) to check heart rate forwarding.
 
 ## PCB v0.0.6 preview
@@ -43,15 +44,15 @@ The archive also contains v0.0.2 fabrication files. Match the Gerbers, BOM and p
 
 ## Run from source
 
-Install Flutter 3.38.5 and connect an Android phone or start an emulator. For iOS, use macOS, Xcode and an iOS 18 or later target. This checkout downloads only the app and top-level files.
+Install Flutter 3.38.5, JDK 17 and Android SDK 36. Connect an Android phone or start an emulator to try the [1.5.2 app](mobile/). Omit `--dart-define=RIDER_DEMO=true` to connect to a real sensor.
 
 ```sh
-git clone --depth 1 --branch rider-freeze-20261209 --filter=blob:none --sparse https://github.com/L-X-J/rider-core-temp.git
+git clone --depth 1 --filter=blob:none --sparse https://github.com/L-X-J/rider-core-temp.git
 cd rider-core-temp
-git sparse-checkout set flutter/icxl_rtemp_companion
-cd flutter/icxl_rtemp_companion
+git sparse-checkout set mobile scripts
+cd mobile
 flutter pub get --enforce-lockfile
-flutter run
+flutter run --dart-define=RIDER_DEMO=true
 ```
 
 Run `git sparse-checkout disable` at the repository root for the full source tree. Firmware uses the Jieli q32s toolchain and the `ac632n_rider_core_temp` Make target. Review the [board build instructions](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md#构建和验证) and check your target board and programmer before running it.

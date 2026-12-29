@@ -4,11 +4,11 @@
 
 **夹在骑行胸带上的温度传感器，可同时连接码表和手机。**
 
-[English](README-en.md) · [Android 测试包 1.1.0](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/ICXL-RTemp-1.1.0-arm64-release.apk) · [固件](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [3D 外壳](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE 协议](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md)
+[English](README-en.md) · [Android 1.5.2](docs/android-signing.md) · [固件](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [3D 外壳](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE 协议](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md)
 
 <img src="hardware/render/Rider-Compact-v0.0.3.png" width="70%" alt="Rider v0.0.3 紧凑外壳的胸带夹、USB-C 接口与贴肤铜片"> <img src="docs/images/temperature.png" width="22.6%" alt="App 1.5.2 设备页，显示温度表盘、心率和胸带电量">
 
-<sub>左图为 v0.0.3 紧凑外壳正反面渲染。右图为 App 1.5.2 设备页，读数和固件版本为模拟数据。目前可下载的测试包为 1.1.0。</sub>
+<sub>左图为 v0.0.3 紧凑外壳正反面渲染。右图为 App 1.5.2 设备页，读数和固件版本为模拟数据。</sub>
 
 </div>
 
@@ -18,7 +18,8 @@ Rider 用 GT-M601 探头测量贴肤温度，由 AC6321A4 通过低功耗蓝牙�
 
 ## 先体验 App
 
-- **没有硬件**　打开 [Android ARM64 测试包 1.1.0](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/ICXL-RTemp-1.1.0-arm64-release.apk)，点击 **Download raw file** 下载。核对 [SHA-256](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/SHA256SUMS) 后安装，在扫描页选择「体验模拟设备」。此包使用调试签名，适用于 Android 10 及以上。
+- **安装 Android 1.5.2**　登录 GitHub，打开 [Android release APK](https://github.com/L-X-J/rider-core-temp/actions/workflows/android-release.yml)，选择 `master` 最近一次成功的运行，在 **Artifacts** 下载 `rider-core-temp-android-arm64-release`。支持 Android 10 及以上的 ARM64 手机。解压后按[签名说明](docs/android-signing.md)核对证书。旧测试包用户请先导出数据，卸载后再安装。
+- **没有硬件**　用 [App 源码](mobile/)运行下方的离线演示，查看模拟数据和曲线。
 - **已有胸带**　开启蓝牙并授权扫描，连接 `ICXL-RTemp`。需要心率时，按 [DURA 接入说明](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入)核对码表是否在转发心率。
 
 ## PCB v0.0.6 预览
@@ -43,15 +44,15 @@ Rider 用 GT-M601 探头测量贴肤温度，由 AC6321A4 通过低功耗蓝牙�
 
 ## 从源码运行
 
-只体验 App 时可跳过 SDK 和大尺寸模型。安装 Flutter 3.38.5，连接 Android 手机或启动模拟器后执行以下命令。iOS 需要 macOS、Xcode 和 iOS 18 及以上的运行环境。
+在 Android 上体验 1.5.2 可只检出 [App 源码](mobile/)和构建脚本。安装 Flutter 3.38.5、JDK 17 和 Android SDK 36，连接 Android 手机或启动模拟器后执行以下命令。连接真实设备时去掉 `--dart-define=RIDER_DEMO=true`。
 
 ```sh
-git clone --depth 1 --branch rider-freeze-20261209 --filter=blob:none --sparse https://github.com/L-X-J/rider-core-temp.git
+git clone --depth 1 --filter=blob:none --sparse https://github.com/L-X-J/rider-core-temp.git
 cd rider-core-temp
-git sparse-checkout set flutter/icxl_rtemp_companion
-cd flutter/icxl_rtemp_companion
+git sparse-checkout set mobile scripts
+cd mobile
 flutter pub get --enforce-lockfile
-flutter run
+flutter run --dart-define=RIDER_DEMO=true
 ```
 
 要查看完整工程，回到仓库根目录执行 `git sparse-checkout disable`。固件需要杰理 q32s 工具链，构建目标为 `ac632n_rider_core_temp`。先读[板级构建说明](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md#构建和验证)，确认目标板与下载器状态。

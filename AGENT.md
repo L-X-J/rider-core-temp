@@ -14,6 +14,7 @@ Rider CoreTemp 基于杰理 AC63 SDK。根级 Makefile 只编排 Rider 目标，
 - **Library / SDK**：`include_lib`，提供 SDK、驱动和协议栈的公开头文件及预编译库接口。
 - **Infrastructure / Tools**：根 `Makefile`、板级 `Makefile` 和 `tools`，负责构建、预处理、链接和下载。
 - **IDE Integration**：根 `CMakeLists.txt` 和 `CMakePresets.json` 只建立 CLion 的代码模型，并调用现有 Makefile；不得承载固件业务逻辑。
+- **Android**　`mobile/` 包含 Flutter 配套 App 与原生 OTA 适配。`scripts/build-android.sh` 负责构建和测试，`scripts/sign-android.sh` 在独立的发布作业中签名。详见[签名说明](docs/android-signing.md)。
 
 ## 模块职责边界
 
