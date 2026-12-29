@@ -39,9 +39,27 @@ CXX := $(TOOL_DIR)/$(CXX)
 LD := $(TOOL_DIR)/$(LD)
 AR := $(TOOL_DIR)/$(AR)
 
-OUT_ELF := ../../../../cpu/bd19/tools/sdk.elf
-OBJ_FILE := $(OUT_ELF).objs.txt
+# Vendor release packaging has a shared output path. New board profiles build
+# an isolated ELF only until the charger has passed electrical acceptance.
+RIDER_PROFILE ?= legacy
+ifeq ($(RIDER_PROFILE),legacy)
 BUILD_DIR := objs
+OUT_ELF := ../../../../cpu/bd19/tools/sdk.elf
+LINK_SCRIPT := ../../../../cpu/bd19/sdk.ld
+LINK_MAP := ../../../../cpu/bd19/tools/sdk.map
+else
+ifneq ($(RIDER_PROFILE),v004)
+ifneq ($(RIDER_PROFILE),v004-bench)
+$(error Unsupported RIDER_PROFILE '$(RIDER_PROFILE)')
+endif
+endif
+RIDER_BOARD_FLAGS := -DRIDER_BOARD_V004=1
+BUILD_DIR := build/$(RIDER_PROFILE)
+OUT_ELF := $(BUILD_DIR)/rider-$(RIDER_PROFILE).elf
+LINK_SCRIPT := $(BUILD_DIR)/sdk.ld
+LINK_MAP := $(BUILD_DIR)/rider-$(RIDER_PROFILE).map
+endif
+OBJ_FILE := $(OUT_ELF).objs.txt
 ROOT_PREFIX := ../../../..
 
 CFLAGS := \
@@ -90,7 +108,7 @@ DEFINES := \
 	-DCONFIG_BTCTRLER_TASK_DEL_ENABLE \
 	-DCONFIG_UPDATA_ENABLE -DCONFIG_OTA_UPDATA_ENABLE \
 	-DCONFIG_ITEM_FORMAT_VM -DTCFG_APP_BT_EN=1 \
-	-DUSB_PC_NO_APP_MODE $(EXT_CFLAGS)
+	-DUSB_PC_NO_APP_MODE $(EXT_CFLAGS) $(RIDER_BOARD_FLAGS)
 
 INCLUDES := \
 	-I../../../../include_lib \
@@ -123,6 +141,8 @@ INCLUDES := \
 	-I../../../../apps/common/third_party_profile/common \
 	-I../../../../apps/common/third_party_profile/jieli \
 	-I../../../../apps/common/third_party_profile/jieli/JL_rcsp \
+	-I../../../../apps/common/third_party_profile/jieli/JL_rcsp/bt_trans_data \
+	-I../../../../apps/common/third_party_profile/jieli/JL_rcsp/rcsp_updata \
 	-I../../../../apps/common/third_party_profile/jieli/gatt_common \
 	-I../../../../cpu/bd19 \
 	-I$(SYS_INC_DIR)
@@ -150,11 +170,23 @@ c_SRC_FILES := \
 	../../../../apps/rider_core_temp/config/lib_update_config.c \
 	../../../../apps/rider_core_temp/config/log_config.c \
 	../../../../apps/rider_core_temp/modules/bt/core_temp_gatt.c \
+	../../../../apps/rider_core_temp/modules/bt/rider_temp_codec.c \
 	../../../../apps/rider_core_temp/modules/bt/rider_ble_lifecycle.c \
+	../../../../apps/common/third_party_profile/jieli/JL_rcsp/bt_trans_data/rcsp_hid_inter.c \
+	../../../../apps/common/third_party_profile/jieli/JL_rcsp/rcsp_bluetooth.c \
+	../../../../apps/common/third_party_profile/jieli/JL_rcsp/rcsp_updata/rcsp_ch_loader_download.c \
+	../../../../apps/common/third_party_profile/jieli/JL_rcsp/rcsp_updata/rcsp_user_update.c \
 	../../../../apps/rider_core_temp/modules/diag/rider_board_diag.c \
+	../../../../apps/rider_core_temp/modules/power/rider_power_key.c \
+	../../../../apps/rider_core_temp/modules/log/rider_log_store.c \
+	../../../../apps/rider_core_temp/modules/log/rider_log.c \
+	../../../../apps/rider_core_temp/modules/bt/rider_history.c \
+	../../../../apps/rider_core_temp/board/bd19/rider_log_flash.c \
 	../../../../apps/rider_core_temp/modules/main/rider_core_temp_app.c \
 	../../../../apps/rider_core_temp/modules/system/rider_user_cfg.c \
 	../../../../apps/rider_core_temp/modules/temp/m601_1wire.c \
+	../../../../apps/rider_core_temp/modules/temp/rider_temp_filter.c \
+	../../../../apps/rider_core_temp/modules/temp/rider_heart_rate.c \
 	../../../../apps/rider_core_temp/modules/temp/rider_core_estimator.c \
 	../../../../apps/rider_core_temp/board/bd19/board_ac632n_rider.c \
 	../../../../cpu/bd19/adc_api.c \
@@ -202,8 +234,8 @@ LFLAGS := \
 	../../../../cpu/bd19/liba/msbc_codec_lib.a \
 	../../../../cpu/bd19/liba/update.a \
 	--end-group \
-	-T../../../../cpu/bd19/sdk.ld \
-	-M=../../../../cpu/bd19/tools/sdk.map \
+	-T$(LINK_SCRIPT) \
+	-M=$(LINK_MAP) \
 	-flto --plugin-opt=-inline-threshold=5
 
 LIBPATHS := -L$(SYS_LIB_DIR)
@@ -232,6 +264,7 @@ LINK_AT ?= 1
 .PHONY: all clean pre_build
 .SUFFIXES:
 
+ifeq ($(RIDER_PROFILE),legacy)
 all: pre_build $(OUT_ELF)
 	$(info +POST-BUILD)
 	$(QUIET) $(RUN_POST_SCRIPT) sdk
@@ -243,6 +276,21 @@ pre_build:
 	$(QUIET) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -D__LD__ -E -P ../../../../cpu/bd19/tools/download.c -o $(POST_SCRIPT)
 	$(QUIET) $(FIXBAT) $(POST_SCRIPT)
 	$(QUIET) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -D__LD__ -E -P ../../../../cpu/bd19/tools/isd_config_rule.c -o ../../../../cpu/bd19/tools/isd_config.ini
+
+else
+all: $(OUT_ELF)
+
+pre_build:
+	$(QUIET) $(MKDIR) $(BUILD_DIR)
+	$(QUIET) $(CC) $(CFLAGS) $(DEFINES) $(INCLUDES) -D__LD__ -E -P ../../../../cpu/bd19/sdk_ld.c -o $(LINK_SCRIPT)
+
+$(OUT_ELF): pre_build
+
+# A caller requesting the shared SDK image must never pick up a stale release.
+.PHONY: ../../../../cpu/bd19/tools/sdk.elf
+../../../../cpu/bd19/tools/sdk.elf:
+	$(error $(RIDER_PROFILE) builds only its own ELF; use make all)
+endif
 
 clean:
 	$(QUIET) $(RM) $(OUT_ELF) $(BUILD_DIR)

@@ -4,7 +4,7 @@
 
 **A cycling temperature sensor that clips onto a chest strap and connects to a bike computer and a phone at the same time.**
 
-[简体中文](README.md) · [Android 1.5.2](docs/android-signing.md) · [Firmware](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [Enclosure](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE protocol](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md)
+[简体中文](README.md) · [Android 1.5.2](docs/android-signing.md) · [Firmware 0.5.1](apps/rider_core_temp/) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [Enclosure](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE protocol](apps/rider_core_temp/docs/BLE_PROTOCOL.md)
 
 <img src="hardware/render/Rider-Compact-v0.0.3.png" width="70%" alt="Rider v0.0.3 compact enclosure with strap clip, USB-C port and copper skin contact"> <img src="docs/images/temperature.png" width="22.6%" alt="App 1.5.2 showing the temperature dial, heart rate and sensor battery">
 
@@ -14,13 +14,21 @@
 
 A GT-M601 probe measures skin temperature. An AC6321A4 transmits readings over Bluetooth Low Energy. View temperatures on a compatible bike computer or use the phone app to inspect live charts, check the sensor and export a CSV file.
 
-**Core temperature is an experimental estimate.** Firmware 0.3.0 needs stable skin contact and ten complete minutes of valid heart rate data from a compatible bike computer before it publishes the first estimate. The estimate disappears when heart rate data expires. The model still needs validation against human reference measurements. Do not rely on it for medical decisions or heat alerts.
+**Core temperature is an experimental estimate.** Firmware 0.5.1 needs stable skin contact and ten complete minutes of valid heart rate data from a compatible bike computer before it publishes the first estimate. The estimate disappears when heart rate data expires. The model still needs validation against human reference measurements. Do not rely on it for medical decisions or heat alerts.
 
 ## Try the app
 
 - **Install Android 1.5.2** — Sign in to GitHub, open [Android release APK](https://github.com/L-X-J/rider-core-temp/actions/workflows/android-release.yml) and download `rider-core-temp-android-arm64-release` from the latest successful `master` run. Use an ARM64 phone running Android 10 or later. [Verify the certificate](docs/android-signing.md) before installing. If you used an older test build, export your data before uninstalling it.
 - **Without hardware** — Run the [Android app](mobile/) in demo mode using the commands below to explore simulated readings and charts.
-- **With a sensor** — Allow Bluetooth scanning and connect to `ICXL-RTemp`. See the [DURA notes](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入) to check heart rate forwarding.
+- **With a sensor** — Allow Bluetooth scanning and connect to `ICXL-RTemp`. See the [DURA notes](apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入) to check heart rate forwarding.
+
+## Firmware 0.5.1 · v004
+
+Sign in to GitHub, open [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) and download **rider-core-temp-firmware-v004** from a successful `master` run. After extraction, run `shasum -a 256 -c SHA256SUMS`. Use `.elf` for debugging, `.fw` with the Jieli tools and `.ufw` in the app.
+
+**For AC6321A4 boards with L2, C13, DC/DC and on-chip charging only.** Do not install on legacy LDO or external-charger boards such as v0.0.3-SL. Use wired programming when migrating from a version older than 0.5.0 because the [flash layout](docs/build.md#flash-分区) changed. End-to-end OTA is awaiting hardware validation.
+
+[Source](apps/rider_core_temp/) · [Pinout](apps/rider_core_temp/docs/BOARD_PINOUT.md) · [BLE protocol](apps/rider_core_temp/docs/BLE_PROTOCOL.md) · [Serial diagnostics](apps/rider_core_temp/DEBUG.md) · [Algorithm](docs/algorithm.md)
 
 ## PCB v0.0.6 preview
 
@@ -28,9 +36,9 @@ A GT-M601 probe measures skin temperature. An AC6321A4 transmits readings over B
 
 This is a fabrication preview of the v0.0.6 prototype. R6 moved to the underside and the battery pad positions changed. Fit with the v0.0.3 enclosure shown above still needs testing. The public fabrication files below cover earlier boards.
 
-## Public hardware and software files
+## Earlier hardware and software
 
-The wearable files below are pinned to [`rider-freeze-20261209`](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209), a public snapshot of [`dev`](https://github.com/L-X-J/rider-core-temp/tree/dev). The default branch `master` contains [earlier development board firmware](apps/rider_core_temp/README.md) with a different pinout.
+The [`rider-freeze-20261209` archive](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209) below documents earlier boards with an external charger.
 
 | Component | Files and guides |
 | --- | --- |
@@ -55,7 +63,7 @@ flutter pub get --enforce-lockfile
 flutter run --dart-define=RIDER_DEMO=true
 ```
 
-Run `git sparse-checkout disable` at the repository root for the full source tree. Firmware uses the Jieli q32s toolchain and the `ac632n_rider_core_temp` Make target. Review the [board build instructions](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md#构建和验证) and check your target board and programmer before running it.
+Run `git sparse-checkout disable` at the repository root for the full tree. Use the [v004 build script](docs/build.md#linux-x86_64) for boards with on-chip charging. The SDK default target is for legacy boards.
 
 ## License and credits
 

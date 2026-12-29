@@ -1,11 +1,18 @@
 #include "system/includes.h"
 #include "app_config.h"
 #include "rider_core_temp.h"
+#include "rider_temp_codec.h"
+#include "rider_heart_rate.h"
 #include "core_temp_profile.h"
 #include "gatt_common/le_gatt_common.h"
 #include "le_common.h"
 #include "btstack/le/att.h"
-#include "asm/adc_api.h"
+#include "rider_history.h"
+#include "rider_power_key.h"
+#if RCSP_BTMATE_EN
+#include "rcsp_bluetooth.h"
+#include "JL_rcsp_api.h"
+#endif
 
 #define LOG_TAG_CONST       GATT_SERVER
 #define LOG_TAG             "[RIDER_GATT]"
@@ -19,26 +26,66 @@
 #define RIDER_ATT_MTU_SIZE              247
 #define RIDER_ATT_CBUFFER_SIZE          512
 #define RIDER_STANDARD_PERIOD_SECONDS   10
-#define RIDER_EXTERNAL_HR_TIMEOUT       15
-#define RIDER_CORE_FRAME_MAX            5
-#define RIDER_STANDARD_TEMPERATURE_FRAME_SIZE 5
+#define RIDER_TX_TICK_MS                200
+#define RIDER_CORE_FRAME_MAX            RIDER_TEMP_CODEC_CORE_FRAME_MAX
+#define RIDER_STANDARD_TEMPERATURE_FRAME_SIZE RIDER_TEMP_CODEC_STANDARD_FRAME_SIZE
+#define RIDER_DEBUG_FRAME_MAX           RIDER_TEMP_CODEC_DEBUG_FRAME_SIZE
 
 static u8 rider_adv_data[RIDER_ADV_PACKET_MAX];
 static u8 rider_scan_rsp_data[RIDER_ADV_PACKET_MAX];
 static adv_cfg_t rider_adv_config;
-static u16 rider_connection_handle;
-static u16 rider_tick_count;
-static u8 rider_external_hr_age;
+/* These slots are owned by the BT callbacks. The TX timer is created by the
+ * connection callback so its callbacks run on the same SDK task as ATT. */
+typedef struct {
+    u16 handle;
+    u8 cp_response[3];
+    u8 cp_pending;
+    u8 cp_in_flight;
+    u8 core_pending;
+    u8 standard_pending;
+    u8 standard_was_valid;
+    u8 battery_pending;
+    u8 battery_level; /* 0xff forces a first delivery after subscription. */
+} rider_peer_t;
+
+static rider_peer_t rider_peers[CONFIG_BT_GATT_SERVER_NUM];
+static u16 rider_tx_timer;
+static u8 rider_tx_tick;
 static u8 rider_gatt_ready;
-static u8 rider_last_adv_valid;
-static u8 rider_pending_cp_response[3];
-static u8 rider_pending_cp_response_valid;
-static u8 rider_cp_indication_in_flight;
-static u8 rider_core_temperature_pending;
-static u8 rider_standard_temperature_pending;
-static u8 rider_battery_pending;
-static u8 rider_last_battery_level;
-static u8 rider_battery_level_valid;
+static int16_t rider_last_adv_core_centi;
+#if RCSP_BTMATE_EN
+static u16 rider_rcsp_owner;
+#endif
+
+/* Jieli registers an ATT write callback returning positive, on-wire ATT error
+ * codes (att.h); its negative GATT_CMD_* transport statuses are not ATT errors. */
+enum {
+    RIDER_ATT_WRITE_NOT_PERMITTED = 0x03,
+    RIDER_ATT_REQUEST_NOT_SUPPORTED = 0x06,
+    RIDER_ATT_INVALID_OFFSET = 0x07,
+    RIDER_ATT_INVALID_VALUE_LENGTH = 0x0d,
+    RIDER_ATT_UNLIKELY_ERROR = 0x0e,
+    RIDER_ATT_VALUE_NOT_ALLOWED = 0x13,
+    RIDER_ATT_CCCD_IMPROPERLY_CONFIGURED = 0xfd,
+    RIDER_ATT_PROCEDURE_IN_PROGRESS = 0xfe,
+};
+
+static rider_peer_t *rider_find_peer(u16 handle)
+{
+    for (unsigned i = 0; i < ARRAY_SIZE(rider_peers); ++i) {
+        if (rider_peers[i].handle == handle) {
+            return &rider_peers[i];
+        }
+    }
+    return NULL;
+}
+
+/** Return whether the standard HTS characteristic can publish core data. */
+static u8 rider_standard_temperature_allowed(
+    const rider_temperature_snapshot_t *snapshot)
+{
+    return snapshot && rider_core_frame_value_available(snapshot);
+}
 
 static uint16_t rider_att_read_callback(hci_con_handle_t connection_handle,
                                         uint16_t att_handle,
@@ -53,26 +100,45 @@ static int rider_att_write_callback(hci_con_handle_t connection_handle,
                                     uint16_t buffer_size);
 static int rider_event_packet_handler(int event, u8 *packet, u16 size, u8 *ext_param);
 
-/** Print protocol-facing temperature state without treating unavailable fields as zero. */
+/** Print protocol-facing state, including the configured published projection. */
 static void rider_log_temperature_snapshot(const char *stage,
                                            const rider_temperature_snapshot_t *snapshot)
 {
-    if (!snapshot || !snapshot->valid) {
-        log_info("Rider temperature %s: seq=%u valid=0 status=%u core=NA(32767) "
-                 "skin=NA average=NA quality=%u\n",
-                 stage ? stage : "unknown",
-                 snapshot ? (unsigned)snapshot->sequence : 0,
-                 snapshot ? (unsigned)snapshot->sensor_status : 0,
-                 snapshot ? (unsigned)snapshot->quality : 7);
-        return;
-    }
-
-    log_info("Rider temperature %s: seq=%u valid=1 status=%u core_centi=%d "
-             "skin=NA average=NA quality=%u\n",
-             stage, (unsigned)snapshot->sequence,
-             (unsigned)snapshot->sensor_status,
-             (int)snapshot->core_temperature_centi,
-             (unsigned)snapshot->quality);
+    log_info("Rider temperature %s: sensor_seq=%u skin_seq=%u core_seq=%u "
+             "valid=%u status=%u skin_state=%u core_state=%u freshness=%u "
+             "sensor_centi=%d skin_centi=%d core_est_centi=%d "
+             "publish_mode=%u publish_core_centi=%d skin_valid=%u "
+             "core_input=%u core_valid=%u core_verified=%u quality=%u "
+             "confidence=%u model=v%u/%u hr=%u hr_valid=%u hr_used=%u core_data_quality=%u\n",
+             stage ? stage : "unknown",
+             snapshot ? (unsigned)snapshot->sequence : 0,
+             snapshot ? (unsigned)snapshot->skin_source_sequence : 0,
+             snapshot ? (unsigned)snapshot->core_source_sequence : 0,
+             snapshot ? (unsigned)snapshot->valid : 0,
+             snapshot ? (unsigned)snapshot->sensor_status : 0,
+             snapshot ? (unsigned)snapshot->temperature_state : 0,
+             snapshot ? (unsigned)snapshot->core_state : 0,
+             snapshot ? (unsigned)snapshot->data_freshness : 0,
+             snapshot && snapshot->sensor_valid
+                 ? (int)snapshot->sensor_temperature_centi : 32767,
+             snapshot && snapshot->skin_valid
+                 ? (int)snapshot->skin_temperature_centi : 32767,
+             snapshot && snapshot->core_estimate_valid
+                 ? (int)snapshot->core_temperature_centi : 32767,
+             (unsigned)RIDER_CORE_TEMP_PUBLISH_MODE,
+             (int)rider_core_frame_value(snapshot),
+             snapshot ? (unsigned)snapshot->skin_valid : 0,
+             snapshot ? (unsigned)snapshot->core_input_valid : 0,
+             snapshot ? (unsigned)snapshot->core_estimate_valid : 0,
+             snapshot ? (unsigned)snapshot->core_estimate_verified : 0,
+             snapshot ? (unsigned)snapshot->quality : RIDER_TEMP_QUALITY_NA,
+             snapshot ? (unsigned)snapshot->confidence : 0,
+             snapshot ? (unsigned)snapshot->model_version : 0,
+             snapshot ? (unsigned)snapshot->model_mode : 0,
+             snapshot ? (unsigned)snapshot->heart_rate : 0,
+             snapshot ? (unsigned)snapshot->heart_rate_valid : 0,
+             snapshot ? (unsigned)snapshot->heart_rate_used : 0,
+             (unsigned)rider_core_data_quality_for_recording(snapshot));
 }
 
 /** Log the ATT operation shape and a bounded payload prefix for hardware tests. */
@@ -89,10 +155,6 @@ static void rider_log_att_payload(const char *operation, u16 connection_handle,
         put_buf((void *)buffer, dump_size);
     }
 }
-
-#if RIDER_BATTERY_FULL_MV <= RIDER_BATTERY_EMPTY_MV
-#error "Rider battery full voltage must be above empty voltage"
-#endif
 
 static gatt_server_cfg_t rider_server_config = {
     .att_read_cb = rider_att_read_callback,
@@ -122,7 +184,7 @@ static sm_cfg_t rider_sm_config = {
 static gatt_ctrl_t rider_gatt_control_block = {
     .mtu_size = RIDER_ATT_MTU_SIZE,
     .cbuffer_size = RIDER_ATT_CBUFFER_SIZE,
-    .multi_dev_flag = 0,
+    .multi_dev_flag = 1,
     .server_config = &rider_server_config,
     .client_config = NULL,
 #if CONFIG_BT_SM_SUPPORT_ENABLE
@@ -166,23 +228,6 @@ static u16 rider_copy_ccc(u16 connection_handle, u16 ccc_handle, u16 offset,
     return rider_copy_value(value, sizeof(value), offset, buffer, buffer_size);
 }
 
-/** Store a CCCD value and expose the stack result for connection diagnostics. */
-static int rider_set_ccc(u16 connection_handle, u16 ccc_handle,
-                         u16 requested_ccc, u16 allowed_ccc)
-{
-    int result;
-    u16 stored_ccc;
-
-    requested_ccc &= allowed_ccc;
-    result = ble_gatt_server_characteristic_ccc_set(connection_handle,
-                                                    ccc_handle, requested_ccc);
-    stored_ccc = ble_gatt_server_characteristic_ccc_get(connection_handle,
-                                                        ccc_handle);
-    log_info("Rider CCCD: conn=%04x handle=%04x req=%04x stored=%04x ret=%d\n",
-             connection_handle, ccc_handle, requested_ccc, stored_ccc, result);
-    return result;
-}
-
 /** Send only after the matching CCCD mode and ATT queue are available. */
 static int rider_send_subscribed_value(u16 connection_handle, u16 value_handle,
                                        u16 ccc_handle, u16 required_ccc,
@@ -218,209 +263,159 @@ static int rider_send_subscribed_value(u16 connection_handle, u16 value_handle,
     return result;
 }
 
-/** Ask the ATT server to wake the application when a send slot is available.
- *
- * The stack posts the CAN_SEND_NOW event asynchronously, after the current
- * ATT transaction has returned, so a queued notification cannot overtake the
- * CCCD write response.
- */
-static void rider_request_can_send_now(u16 connection_handle)
-{
-    if (connection_handle) {
-        att_server_request_can_send_now_event(connection_handle);
-    }
-}
-
-/** Convert the AC632N VBAT monitor into the protocol's 0..100 percentage. */
-static u8 rider_get_battery_level(void)
-{
-    u32 battery_mv = adc_get_voltage(AD_CH_VBAT) * 4;
-    u32 span_mv = RIDER_BATTERY_FULL_MV - RIDER_BATTERY_EMPTY_MV;
-
-    if (battery_mv <= RIDER_BATTERY_EMPTY_MV) {
-        return 0;
-    }
-    if (battery_mv >= RIDER_BATTERY_FULL_MV) {
-        return 100;
-    }
-    return (u8)(((battery_mv - RIDER_BATTERY_EMPTY_MV) * 100 + span_mv / 2) /
-                span_mv);
-}
-
-/** Notify a subscribed client only after a measured percentage changes. */
-static void rider_refresh_battery(void)
-{
-    u8 battery_level = rider_get_battery_level();
-    int result;
-
-    if (rider_battery_level_valid && battery_level == rider_last_battery_level) {
-        return;
-    }
-    if (!rider_connection_handle) {
-        rider_last_battery_level = battery_level;
-        rider_battery_level_valid = 1;
-        return;
-    }
-
-    result = rider_send_subscribed_value(rider_connection_handle,
-                                         RIDER_ATT_BATTERY_VALUE_HANDLE,
-                                         RIDER_ATT_BATTERY_CCC_HANDLE,
-                                         GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION,
-                                         &battery_level, sizeof(battery_level));
-    if (result == GATT_OP_RET_SUCESS) {
-        rider_last_battery_level = battery_level;
-        rider_battery_level_valid = 1;
-        rider_battery_pending = 0;
-    }
-}
-
 /** Encode the variable-length CORE temperature notification frame. */
 static u16 rider_make_core_frame(u8 *frame, u16 frame_size,
                                  const rider_temperature_snapshot_t *snapshot)
 {
-    int16_t core = 0x7fff;
-    u8 flags = 0x04; /* Quality & State is present; core temperature is mandatory. */
-    u8 quality_state = 0x07; /* quality N/A + HR pairing is not supported */
-    u16 length = 0;
-
-    if (!frame || frame_size < 4) {
-        return 0;
-    }
-    if (snapshot && snapshot->valid) {
-        core = snapshot->core_temperature_centi;
-    }
-    if (snapshot && snapshot->heart_rate_valid) {
-        flags |= 0x10;
-        quality_state = 0x27; /* quality N/A + HR supported and receiving */
-    }
-
-    frame[length++] = flags;
-    frame[length++] = (u8)core;
-    frame[length++] = (u8)((u16)core >> 8);
-    frame[length++] = quality_state;
-    if (flags & 0x10) {
-        if (frame_size < length + 1) {
-            return 0;
-        }
-        frame[length++] = snapshot->heart_rate;
-    }
-    return length;
+    return rider_encode_core_temperature_frame(
+        frame, frame_size, rider_core_frame_value(snapshot), snapshot);
 }
 
-/** Send the custom CORE value once its notification CCCD and ATT queue allow it. */
-static int rider_send_core_temperature_now(void)
+/** Encode the fixed-width collector snapshot with the active publication gate. */
+static u16 rider_make_debug_frame(u8 *frame, u16 frame_size,
+                                  const rider_temperature_snapshot_t *snapshot)
 {
-    u8 frame[RIDER_CORE_FRAME_MAX];
-    u16 frame_len;
-    rider_temperature_snapshot_t snapshot;
+    rider_debug_diagnostics_t diag = {0};
 
-    if (!rider_connection_handle) {
-        return GATT_CMD_PARAM_ERROR;
-    }
-    rider_estimator_copy_snapshot(&snapshot);
-    frame_len = rider_make_core_frame(frame, sizeof(frame), &snapshot);
-    rider_log_temperature_snapshot("CORE notify", &snapshot);
-    log_info("Rider CORE notify payload: len=%u handle=%04x\n", frame_len,
-             RIDER_ATT_CORE_TEMPERATURE_VALUE_HANDLE);
-    put_buf(frame, frame_len);
-    return rider_send_subscribed_value(rider_connection_handle,
-                                       RIDER_ATT_CORE_TEMPERATURE_VALUE_HANDLE,
-                                       RIDER_ATT_CORE_TEMPERATURE_CCC_HANDLE,
-                                       GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION,
-                                       frame, frame_len);
+    rider_temp_copy_m601_diag(&diag.m601);
+#if TCFG_CHARGE_ENABLE
+    /* Sample at TX/read time even when the temperature sequence is unchanged. */
+    diag.charge = rider_board_charge_state();
+#endif
+    return rider_encode_debug_snapshot_frame(frame, frame_size, snapshot,
+                                             rider_core_frame_value(snapshot), &diag);
 }
 
 /** Encode the SIG Health Thermometer IEEE-11073 FLOAT measurement. */
 static u16 rider_make_standard_temperature(u8 *value, u16 value_size,
                                             const rider_temperature_snapshot_t *snapshot)
 {
-    int32_t mantissa;
-
-    /* CORE's published HTS implementation uses Flag + IEEE-11073 FLOAT.
-     * Temperature Type is exposed by the separate 0x2A1D characteristic. */
-    if (!value || value_size < RIDER_STANDARD_TEMPERATURE_FRAME_SIZE) {
-        return 0;
-    }
-    value[0] = 0x04; /* Celsius; CORE keeps the type-present flag for 0x2A1D. */
-    if (!snapshot || !snapshot->valid) {
-        mantissa = 0x007fffff; /* IEEE-11073 FLOAT NaN mantissa. */
-        value[1] = (u8)mantissa;
-        value[2] = (u8)(mantissa >> 8);
-        value[3] = (u8)(mantissa >> 16);
-        value[4] = 0;
-    } else {
-        mantissa = snapshot->core_temperature_centi;
-        value[1] = (u8)mantissa;
-        value[2] = (u8)(mantissa >> 8);
-        value[3] = (u8)(mantissa >> 16);
-        value[4] = 0xfe; /* 10^-2 Celsius. */
-    }
-    return RIDER_STANDARD_TEMPERATURE_FRAME_SIZE;
+    return rider_encode_standard_temperature_frame(
+        value, value_size,
+        snapshot && rider_standard_temperature_allowed(snapshot),
+        rider_core_frame_value(snapshot));
 }
 
-/** Send the standard HTS value once its CCCD and ATT queue allow it. */
-static int rider_send_standard_temperature_now(void)
+static u8 rider_subscribed(u16 handle, u16 ccc, u16 mode)
 {
-    u8 value[RIDER_STANDARD_TEMPERATURE_FRAME_SIZE];
-    u16 value_len;
-    rider_temperature_snapshot_t snapshot;
+    return (ble_gatt_server_characteristic_ccc_get(handle, ccc) & mode) != 0;
+}
 
-    if (!rider_connection_handle) {
-        return GATT_CMD_PARAM_ERROR;
+/* Called only by the BT task, outside the ATT write transaction. Retry busy
+ * TX on CAN_SEND_NOW or the 200 ms timer (some SDK builds suppress wakeups
+ * after an unrelated RCSP disconnect). A successful indication remains busy
+ * until this specific peer confirms it. */
+static void rider_flush_peer(rider_peer_t *peer,
+                             const rider_temperature_snapshot_t *snapshot)
+{
+    u8 value[RIDER_CORE_FRAME_MAX];
+    u16 len;
+    int result;
+    u16 handle = peer->handle;
+    u8 standard_valid = rider_standard_temperature_allowed(snapshot);
+
+    if (peer->cp_pending) {
+        result = rider_send_subscribed_value(handle,
+                    RIDER_ATT_CORE_CONTROL_POINT_VALUE_HANDLE,
+                    RIDER_ATT_CORE_CONTROL_POINT_CCC_HANDLE,
+                    GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_INDICATION,
+                    peer->cp_response, sizeof(peer->cp_response));
+        if (result != GATT_OP_RET_SUCESS) {
+            return;
+        }
+        peer->cp_pending = 0;
+        peer->cp_in_flight = 1;
+    }
+    if (peer->core_pending) {
+        len = rider_make_core_frame(value, sizeof(value), snapshot);
+        if (rider_send_subscribed_value(handle, RIDER_ATT_CORE_TEMPERATURE_VALUE_HANDLE,
+                RIDER_ATT_CORE_TEMPERATURE_CCC_HANDLE,
+                GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION,
+                value, len) == GATT_OP_RET_SUCESS) {
+            peer->core_pending = 0;
+        }
+    }
+    /* Withdraw the last valid HTS value once for this subscriber, including
+     * on loss of the HR owner while the phone remains connected. */
+    if (peer->standard_was_valid && !standard_valid) {
+        peer->standard_pending = 1;
+    }
+    if (peer->standard_pending) {
+        if (!standard_valid && !peer->standard_was_valid) {
+            peer->standard_pending = 0;
+        } else {
+            len = rider_make_standard_temperature(value, sizeof(value), snapshot);
+            if (rider_send_subscribed_value(handle, RIDER_ATT_STANDARD_TEMPERATURE_VALUE_HANDLE,
+                    RIDER_ATT_STANDARD_TEMPERATURE_CCC_HANDLE,
+                    GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION,
+                    value, len) == GATT_OP_RET_SUCESS) {
+                peer->standard_pending = 0;
+                peer->standard_was_valid = standard_valid;
+            }
+        }
+    }
+    if (peer->battery_pending) {
+        value[0] = rider_get_battery_level();
+        if (value[0] == peer->battery_level ||
+            rider_send_subscribed_value(handle, RIDER_ATT_BATTERY_VALUE_HANDLE,
+                RIDER_ATT_BATTERY_CCC_HANDLE, GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION,
+                value, 1) == GATT_OP_RET_SUCESS) {
+            peer->battery_level = value[0];
+            peer->battery_pending = 0;
+        }
+    }
+}
+
+static void rider_serve_peers(u8 timer_tick)
+{
+    rider_temperature_snapshot_t snapshot;
+    u8 debug_frame[RIDER_DEBUG_FRAME_MAX];
+    u16 debug_len = 0;
+    static u8 serving;
+
+    if (!rider_gatt_ready || serving) {
+        return;
+    }
+    serving = 1;
+    if (timer_tick && ++rider_tx_tick == RIDER_STANDARD_PERIOD_SECONDS *
+            (1000 / RIDER_TX_TICK_MS)) {
+        rider_tx_tick = 0;
     }
     rider_estimator_copy_snapshot(&snapshot);
-    value_len = rider_make_standard_temperature(value, sizeof(value), &snapshot);
-    rider_log_temperature_snapshot("HTS notify", &snapshot);
-    log_info("Rider HTS notify payload: len=%u handle=%04x\n", value_len,
-             RIDER_ATT_STANDARD_TEMPERATURE_VALUE_HANDLE);
-    put_buf(value, value_len);
-    return rider_send_subscribed_value(rider_connection_handle,
-                                       RIDER_ATT_STANDARD_TEMPERATURE_VALUE_HANDLE,
-                                       RIDER_ATT_STANDARD_TEMPERATURE_CCC_HANDLE,
-                                       GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION,
-                                       value, value_len);
+    for (unsigned i = 0; i < ARRAY_SIZE(rider_peers); ++i) {
+        rider_peer_t *peer = &rider_peers[i];
+        u16 h = peer->handle;
+
+        if (!h) {
+            continue;
+        }
+        if (timer_tick && !(rider_tx_tick % (1000 / RIDER_TX_TICK_MS))) {
+            peer->core_pending |= rider_subscribed(h, RIDER_ATT_CORE_TEMPERATURE_CCC_HANDLE,
+                GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION);
+            peer->battery_pending |= rider_subscribed(h, RIDER_ATT_BATTERY_CCC_HANDLE,
+                GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION);
+            if (!rider_tx_tick) {
+                peer->standard_pending |= rider_subscribed(h, RIDER_ATT_STANDARD_TEMPERATURE_CCC_HANDLE,
+                    GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION);
+            }
+        }
+        rider_flush_peer(peer, &snapshot);
+        if (timer_tick && rider_subscribed(h, RIDER_ATT_DEBUG_DATA_CCC_HANDLE,
+                                          GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION)) {
+            if (!debug_len) {
+                debug_len = rider_make_debug_frame(debug_frame, sizeof(debug_frame), &snapshot);
+            }
+            rider_send_subscribed_value(h, RIDER_ATT_DEBUG_DATA_VALUE_HANDLE, RIDER_ATT_DEBUG_DATA_CCC_HANDLE,
+                GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION, debug_frame, debug_len);
+        }
+    }
+    serving = 0;
 }
 
-/**
- * Flush the first measurement requested by a newly enabled temperature CCCD.
- *
- * CCCD writes are handled inside an ATT request.  Deferring the actual value
- * packet until the stack grants a send window keeps the ATT write response
- * ahead of the notification, which is required by stricter cycling computers.
- * The return mask lets the periodic fallback avoid sending a duplicate frame
- * during the same scheduler tick.
- */
-static u8 rider_try_send_pending_measurements(void)
+static void rider_tx_timer_callback(void *priv)
 {
-    u8 sent = 0;
-
-    if (rider_core_temperature_pending) {
-        int result = rider_send_core_temperature_now();
-        log_info("Rider first CORE temperature: ret=%d ccc=%04x\n",
-                 result, ble_gatt_server_characteristic_ccc_get(
-                     rider_connection_handle, RIDER_ATT_CORE_TEMPERATURE_CCC_HANDLE));
-        if (result == GATT_OP_RET_SUCESS) {
-            rider_core_temperature_pending = 0;
-            sent |= BIT(0);
-        }
-    }
-    if (rider_standard_temperature_pending) {
-        int result = rider_send_standard_temperature_now();
-        log_info("Rider first HTS temperature: ret=%d ccc=%04x\n",
-                 result, ble_gatt_server_characteristic_ccc_get(
-                     rider_connection_handle, RIDER_ATT_STANDARD_TEMPERATURE_CCC_HANDLE));
-        if (result == GATT_OP_RET_SUCESS) {
-            rider_standard_temperature_pending = 0;
-            sent |= BIT(1);
-        }
-    }
-    if (rider_battery_pending) {
-        rider_refresh_battery();
-        if (!rider_battery_pending) {
-            sent |= BIT(2);
-        }
-    }
-    return sent;
+    (void)priv;
+    rider_serve_peers(1);
 }
 
 /** Rebuild advertising and scan-response payloads from the current snapshot. */
@@ -437,45 +432,60 @@ static void rider_make_advertisement(const rider_temperature_snapshot_t *snapsho
     rider_adv_data[offset++] = 0x01;
     rider_adv_data[offset++] = 0x06;
 
-    /* Keep the custom service UUID in the primary packet.  DURA/COROS first
-     * sees the primary report and may start connecting before an active-scan
-     * response arrives; hiding this UUID in the response caused the previous
-     * scan-visible-but-not-connectable regression. */
+    /* Put both service identities in the primary packet. A standard-only
+     * meter may filter advertisements without requesting a scan response,
+     * while CORE-aware meters need the custom UUID to connect immediately. */
     rider_adv_data[offset++] = 17;
     rider_adv_data[offset++] = 0x07;
     memcpy(&rider_adv_data[offset], rider_core_service_uuid128,
            sizeof(rider_core_service_uuid128));
     offset += sizeof(rider_core_service_uuid128);
 
-    /* The documented beacon has no unavailable sentinel; omit it until valid. */
-    if (snapshot && snapshot->valid) {
-        int32_t milli = (int32_t)snapshot->core_temperature_centi * 10;
-        if (milli >= 0 && milli <= 0xffff) {
-            u16 temperature_milli = (u16)milli;
-            rider_adv_data[offset++] = 7;
-            rider_adv_data[offset++] = 0xff;
-            rider_adv_data[offset++] = 0x0b; /* Manufacturer ID 0xF60B LE. */
-            rider_adv_data[offset++] = 0xf6;
-            rider_adv_data[offset++] = 0x00; /* Beacon data version. */
-            rider_adv_data[offset++] = 0x04; /* Normal measurement state. */
-            rider_adv_data[offset++] = (u8)temperature_milli;
-            rider_adv_data[offset++] = (u8)(temperature_milli >> 8);
-        }
-    }
+    /* Standard Health Thermometer UUID (0x1809), so a meter can identify the
+     * device without depending on the active-scan response. */
+    rider_adv_data[offset++] = 3;
+    rider_adv_data[offset++] = 0x03;
+    rider_adv_data[offset++] = 0x09;
+    rider_adv_data[offset++] = 0x18;
 
-    /* The response carries the standard thermometer UUID and product name.
-     * Clamp the name so future identity changes cannot overflow 31 bytes. */
-    if (name_len > sizeof(rider_scan_rsp_data) - 6) {
-        name_len = sizeof(rider_scan_rsp_data) - 6;
+    /* The response carries the name and the complete Core-compatible beacon.
+     * Keeping the manufacturer payload here preserves its version/state bytes
+     * without exceeding the 31-byte primary advertisement limit. */
+    {
+        u16 response_offset = 0;
+        int32_t milli = (int32_t)rider_core_frame_value(snapshot) * 10;
+
+        rider_scan_rsp_data[response_offset++] = 3;
+        rider_scan_rsp_data[response_offset++] = 0x03;
+        rider_scan_rsp_data[response_offset++] = 0x09;
+        rider_scan_rsp_data[response_offset++] = 0x18;
+        if (name_len > sizeof(rider_scan_rsp_data) - response_offset - 2) {
+            name_len = sizeof(rider_scan_rsp_data) - response_offset - 2;
+        }
+        rider_scan_rsp_data[response_offset++] = name_len + 1;
+        rider_scan_rsp_data[response_offset++] = 0x09;
+        memcpy(&rider_scan_rsp_data[response_offset], RIDER_CORE_TEMP_NAME,
+               name_len);
+        response_offset += name_len;
+
+        /* The documented beacon has no unavailable sentinel; omit it until
+         * the Core candidate is valid. */
+        if (snapshot && rider_core_frame_value_available(snapshot) &&
+            milli >= 0 && milli <= 0xffff &&
+            response_offset + 8 <= sizeof(rider_scan_rsp_data)) {
+            u16 temperature_milli = (u16)milli;
+
+            rider_scan_rsp_data[response_offset++] = 7;
+            rider_scan_rsp_data[response_offset++] = 0xff;
+            rider_scan_rsp_data[response_offset++] = 0x0b; /* 0xF60B LE. */
+            rider_scan_rsp_data[response_offset++] = 0xf6;
+            rider_scan_rsp_data[response_offset++] = 0x00; /* Beacon version. */
+            rider_scan_rsp_data[response_offset++] = 0x04; /* Normal state. */
+            rider_scan_rsp_data[response_offset++] = (u8)temperature_milli;
+            rider_scan_rsp_data[response_offset++] = (u8)(temperature_milli >> 8);
+        }
+        rider_adv_config.rsp_data_len = response_offset;
     }
-    rider_scan_rsp_data[0] = 3;
-    rider_scan_rsp_data[1] = 0x03;
-    rider_scan_rsp_data[2] = 0x09;
-    rider_scan_rsp_data[3] = 0x18;
-    rider_scan_rsp_data[4] = name_len + 1;
-    rider_scan_rsp_data[5] = 0x09;
-    memcpy(&rider_scan_rsp_data[6], RIDER_CORE_TEMP_NAME, name_len);
-    rider_adv_config.rsp_data_len = name_len + 6;
 
     rider_adv_config.adv_data = rider_adv_data;
     rider_adv_config.adv_data_len = offset;
@@ -491,98 +501,60 @@ static void rider_make_advertisement(const rider_temperature_snapshot_t *snapsho
            sizeof(rider_adv_config.local_address_info));
 }
 
-/** Refresh only when measurement availability changes while disconnected.
- *
- * Legacy advertising data cannot be replaced while advertising, so the SDK
- * implements an update by stopping and restarting ADV_IND.  Doing that for
- * every 0.01 C sample created a one-second connection race: a central could
- * scan the device and send CONNECT_IND while the controller was restarting.
- * Temperature itself remains available through GATT; a fresh beacon value is
- * also installed on every disconnect before automatic advertising resumes.
- */
+/* Legacy ADV_IND needs a restart to change its payload. V2 changes its
+ * estimate only on a completed minute or loss of availability. Repeated
+ * transport samples of the same estimate must not interrupt discovery. */
 static void rider_refresh_advertisement(const rider_temperature_snapshot_t *snapshot)
 {
-    u8 valid = (snapshot && snapshot->valid) ? 1 : 0;
-    int16_t core = valid ? snapshot->core_temperature_centi : 0;
-    u8 availability_changed = valid != rider_last_adv_valid;
+    int16_t core = rider_core_frame_value(snapshot);
 
-    if (availability_changed && rider_gatt_ready && !rider_connection_handle) {
+    if (core != rider_last_adv_core_centi && rider_gatt_ready &&
+        ble_gatt_server_get_work_state() == BLE_ST_ADV) {
+        if (ble_gatt_server_adv_enable(0) != GATT_OP_RET_SUCESS) {
+            return;
+        }
         rider_make_advertisement(snapshot);
-        log_info("Rider advertisement refresh: valid=%u core_centi=%d adv_len=%u rsp_len=%u\n",
-                 (unsigned)valid, (int)core, rider_adv_config.adv_data_len,
+        log_info("Rider advertisement refresh: core_centi=%d adv_len=%u rsp_len=%u\n",
+                 (int)core, rider_adv_config.adv_data_len,
                  rider_adv_config.rsp_data_len);
         put_buf(rider_adv_config.adv_data, rider_adv_config.adv_data_len);
         put_buf(rider_adv_config.rsp_data, rider_adv_config.rsp_data_len);
-        if (ble_gatt_server_adv_enable(0) == GATT_OP_RET_SUCESS) {
-            ble_gatt_server_adv_enable(1);
+        if (ble_gatt_server_adv_enable(1) == GATT_OP_RET_SUCESS) {
+            rider_last_adv_core_centi = core;
         }
-        rider_last_adv_valid = valid;
     }
 }
 
-/** Try to flush the one outstanding Control Point response indication. */
-static void rider_try_send_pending_cp_response(void)
+static int rider_handle_control_point(rider_peer_t *peer, const u8 *buffer, u16 length)
 {
-    int result;
+    u8 bpm = 0;
+    u8 result;
 
-    if (!rider_pending_cp_response_valid || rider_cp_indication_in_flight ||
-        !rider_connection_handle) {
-        return;
+    if (!rider_subscribed(peer->handle, RIDER_ATT_CORE_CONTROL_POINT_CCC_HANDLE,
+                          GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_INDICATION)) {
+        return RIDER_ATT_CCCD_IMPROPERLY_CONFIGURED;
     }
-    result = rider_send_subscribed_value(rider_connection_handle,
-                                         RIDER_ATT_CORE_CONTROL_POINT_VALUE_HANDLE,
-                                         RIDER_ATT_CORE_CONTROL_POINT_CCC_HANDLE,
-                                         GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_INDICATION,
-                                         rider_pending_cp_response,
-                                         sizeof(rider_pending_cp_response));
-    if (result == GATT_OP_RET_SUCESS) {
-        rider_pending_cp_response_valid = 0;
-        rider_cp_indication_in_flight = 1;
+    if (peer->cp_pending || peer->cp_in_flight) {
+        return RIDER_ATT_PROCEDURE_IN_PROGRESS;
     }
-}
-
-/** Queue a CORE Control Point response until indication CCCD and ATT flow allow it. */
-static int rider_queue_control_point_response(u8 opcode, u8 result)
-{
-    if (rider_pending_cp_response_valid || rider_cp_indication_in_flight) {
-        return GATT_CMD_RET_BUSY;
+    if (!buffer || !length) {
+        return RIDER_ATT_INVALID_VALUE_LENGTH;
     }
-    rider_pending_cp_response[0] = 0x80;
-    rider_pending_cp_response[1] = opcode;
-    rider_pending_cp_response[2] = result;
-    rider_pending_cp_response_valid = 1;
-    return GATT_OP_RET_SUCESS;
-}
-
-/** Implement only the documented direct external-heart-rate operation (0x13). */
-static int rider_handle_control_point(const u8 *buffer, u16 buffer_size)
-{
-    u8 opcode;
-    int result;
-
-    if (!buffer || !buffer_size) {
-        return GATT_CMD_PARAM_ERROR;
+    result = rider_decode_core_control_point(buffer, length, &bpm);
+    if (result == RIDER_CORE_CP_SUCCESS) {
+        if (!bpm) {
+            rider_heart_rate_release(peer->handle);
+        } else if (!rider_heart_rate_update(peer->handle, bpm)) {
+            result = RIDER_CORE_CP_OPERATION_FAILED; /* Another source owns the current HR. */
+        }
     }
-    if (rider_pending_cp_response_valid || rider_cp_indication_in_flight) {
-        return GATT_CMD_RET_BUSY;
-    }
-    opcode = buffer[0];
-    if (opcode != 0x13) {
-        return rider_queue_control_point_response(opcode, 0x02); /* unsupported */
-    }
-
-    if (buffer_size == 1) {
-        rider_estimator_set_external_heart_rate(0, 0);
-        rider_external_hr_age = 0;
-        result = rider_queue_control_point_response(opcode, 0x01);
-    } else if (buffer_size == 2 && buffer[1] != 0) {
-        rider_estimator_set_external_heart_rate(buffer[1], 1);
-        rider_external_hr_age = 0;
-        result = rider_queue_control_point_response(opcode, 0x01);
-    } else {
-        result = rider_queue_control_point_response(opcode, 0x03); /* invalid parameter */
-    }
-    return result;
+    log_info("Rider CP: conn=%04x opcode=%02x result=%02x\n", peer->handle, buffer[0], result);
+    rider_encode_core_control_response(peer->cp_response, buffer[0], result);
+    peer->cp_pending = 1;
+    /* Requesting CAN_SEND_NOW here can invoke the Jieli callback inline,
+     * ahead of the ATT Write Response. The next TX timer or naturally
+     * occurring send opportunity delivers the indication after return. */
+    return 0;
 }
 
 /** Handle dynamic ATT reads for GAP, CORE, standard and device information data. */
@@ -592,10 +564,14 @@ static uint16_t rider_att_read_callback(hci_con_handle_t connection_handle,
                                         uint8_t *buffer,
                                         uint16_t buffer_size)
 {
-    u8 value[32];
+    u8 value[RIDER_DEBUG_FRAME_MAX];
     rider_temperature_snapshot_t snapshot;
     u16 value_len;
 
+    if (att_handle == RIDER_ATT_HISTORY_VALUE_HANDLE) {
+        return rider_history_read(connection_handle, offset, buffer, buffer_size,
+                                  sys_timer_get_ms(), rider_power_key_short_count());
+    }
     /* Read callbacks fill the caller's buffer; do not dump it before it is
      * populated, but keep the handle trace for connection diagnostics. */
     rider_log_att_payload("read", connection_handle, att_handle, 0, offset,
@@ -635,6 +611,13 @@ static uint16_t rider_att_read_callback(hci_con_handle_t connection_handle,
         log_info("Rider ATT HTS read payload: len=%u\n", value_len);
         put_buf(value, value_len);
         return rider_copy_value(value, value_len, offset, buffer, buffer_size);
+    case RIDER_ATT_DEBUG_DATA_VALUE_HANDLE:
+        rider_estimator_copy_snapshot(&snapshot);
+        value_len = rider_make_debug_frame(value, sizeof(value), &snapshot);
+        log_info("Rider ATT DEBUG read payload: len=%u seq=%u\n", value_len,
+                 (unsigned)snapshot.sequence);
+        put_buf(value, value_len);
+        return rider_copy_value(value, value_len, offset, buffer, buffer_size);
     case RIDER_ATT_TEMPERATURE_TYPE_VALUE_HANDLE:
         value[0] = 0x02;
         return rider_copy_value(value, 1, offset, buffer, buffer_size);
@@ -658,6 +641,10 @@ static uint16_t rider_att_read_callback(hci_con_handle_t connection_handle,
     case RIDER_ATT_CORE_CONTROL_POINT_CCC_HANDLE:
     case RIDER_ATT_STANDARD_TEMPERATURE_CCC_HANDLE:
     case RIDER_ATT_BATTERY_CCC_HANDLE:
+    case RIDER_ATT_DEBUG_DATA_CCC_HANDLE:
+#if RCSP_BTMATE_EN
+    case RIDER_ATT_RCSP_NOTIFY_CCC_HANDLE:
+#endif
         return rider_copy_ccc(connection_handle, att_handle, offset, buffer, buffer_size);
     default:
         return 0;
@@ -672,203 +659,217 @@ static int rider_att_write_callback(hci_con_handle_t connection_handle,
                                     uint8_t *buffer,
                                     uint16_t buffer_size)
 {
-    u16 ccc_config;
+    rider_peer_t *peer = rider_find_peer(connection_handle);
+    u16 mode = GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION;
+    u16 ccc;
 
-    rider_log_att_payload("write", connection_handle, att_handle,
-                          transaction_mode, offset, buffer, buffer_size);
-
-    if (transaction_mode != ATT_TRANSACTION_MODE_NONE || offset != 0) {
-        return GATT_CMD_PARAM_ERROR;
+    if (att_handle != RIDER_ATT_HISTORY_VALUE_HANDLE) {
+        rider_log_att_payload("write", connection_handle, att_handle,
+                              transaction_mode, offset, buffer, buffer_size);
     }
-
+    if (!connection_handle || !peer) {
+        return RIDER_ATT_UNLIKELY_ERROR;
+    }
+    if (transaction_mode != ATT_TRANSACTION_MODE_NONE) {
+        return RIDER_ATT_REQUEST_NOT_SUPPORTED;
+    }
+    if (offset) {
+        return RIDER_ATT_INVALID_OFFSET;
+    }
     switch (att_handle) {
-    case RIDER_ATT_SERVICE_CHANGED_CCC_HANDLE:
-        if (!buffer || buffer_size != 2) {
-            return GATT_CMD_PARAM_ERROR;
-        }
-        ccc_config = ((u16)buffer[0] | ((u16)buffer[1] << 8)) &
-                     GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_INDICATION;
-        return rider_set_ccc(connection_handle, att_handle, ccc_config,
-                             GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_INDICATION);
-    case RIDER_ATT_CORE_TEMPERATURE_CCC_HANDLE:
-    case RIDER_ATT_BATTERY_CCC_HANDLE:
-        if (!buffer || buffer_size != 2) {
-            return GATT_CMD_PARAM_ERROR;
-        }
-        ccc_config = ((u16)buffer[0] | ((u16)buffer[1] << 8)) &
-                     GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION;
-        {
-            int result = rider_set_ccc(connection_handle, att_handle, ccc_config,
-                                        GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION);
-            if (att_handle == RIDER_ATT_BATTERY_CCC_HANDLE && result == GATT_OP_RET_SUCESS) {
-                rider_battery_level_valid = 0;
-                rider_battery_pending =
-                    (ccc_config & GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION) != 0;
-            }
-            if (att_handle == RIDER_ATT_CORE_TEMPERATURE_CCC_HANDLE &&
-                result == GATT_OP_RET_SUCESS) {
-                rider_core_temperature_pending =
-                    (ccc_config & GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION) != 0;
-            }
-            if (result == GATT_OP_RET_SUCESS && ccc_config) {
-                rider_request_can_send_now(connection_handle);
-            }
-            return result;
-        }
-    case RIDER_ATT_STANDARD_TEMPERATURE_CCC_HANDLE:
-        if (!buffer || buffer_size != 2) {
-            return GATT_CMD_PARAM_ERROR;
-        }
-        ccc_config = ((u16)buffer[0] | ((u16)buffer[1] << 8)) &
-                     GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION;
-        {
-            int result = rider_set_ccc(connection_handle, att_handle, ccc_config,
-                                        GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION);
-            if (result == GATT_OP_RET_SUCESS) {
-                rider_standard_temperature_pending = ccc_config != 0;
-                if (ccc_config) {
-                    rider_request_can_send_now(connection_handle);
-                }
-            }
-            return result;
-        }
-    case RIDER_ATT_CORE_CONTROL_POINT_CCC_HANDLE:
-        if (!buffer || buffer_size != 2) {
-            return GATT_CMD_PARAM_ERROR;
-        }
-        ccc_config = ((u16)buffer[0] | ((u16)buffer[1] << 8)) &
-                     GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_INDICATION;
-        {
-            int result = rider_set_ccc(connection_handle, att_handle, ccc_config,
-                                        GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_INDICATION);
-            if (result == GATT_OP_RET_SUCESS && ccc_config &&
-                rider_pending_cp_response_valid) {
-                rider_request_can_send_now(connection_handle);
-            }
-            return result;
-        }
+    case RIDER_ATT_HISTORY_VALUE_HANDLE:
+        return rider_history_write(connection_handle, buffer, buffer_size,
+                                   sys_timer_get_ms(), rider_power_key_short_count());
     case RIDER_ATT_CORE_CONTROL_POINT_VALUE_HANDLE:
-        {
-            int result = rider_handle_control_point(buffer, buffer_size);
-            if (result == GATT_OP_RET_SUCESS && rider_pending_cp_response_valid) {
-                rider_request_can_send_now(connection_handle);
-            }
-            return result;
+        return rider_handle_control_point(peer, buffer, buffer_size);
+#if RCSP_BTMATE_EN
+    case RIDER_ATT_RCSP_WRITE_VALUE_HANDLE:
+        if (rider_rcsp_owner != connection_handle ||
+            !rider_subscribed(connection_handle, RIDER_ATT_RCSP_NOTIFY_CCC_HANDLE, mode)) {
+            return RIDER_ATT_WRITE_NOT_PERMITTED;
         }
+        if (!buffer || !buffer_size) {
+            return RIDER_ATT_INVALID_VALUE_LENGTH;
+        }
+        ble_gatt_server_receive_update_data(NULL, buffer, buffer_size);
+        return 0;
+    case RIDER_ATT_RCSP_NOTIFY_CCC_HANDLE:
+        if (rider_rcsp_owner && rider_rcsp_owner != connection_handle) {
+            return RIDER_ATT_WRITE_NOT_PERMITTED;
+        }
+        break;
+#endif
+    case RIDER_ATT_CORE_CONTROL_POINT_CCC_HANDLE:
+    case RIDER_ATT_SERVICE_CHANGED_CCC_HANDLE:
+        mode = GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_INDICATION;
+        break;
+    case RIDER_ATT_CORE_TEMPERATURE_CCC_HANDLE:
+    case RIDER_ATT_STANDARD_TEMPERATURE_CCC_HANDLE:
+    case RIDER_ATT_DEBUG_DATA_CCC_HANDLE:
+    case RIDER_ATT_BATTERY_CCC_HANDLE:
+        break;
     default:
-        return GATT_CMD_PARAM_ERROR;
+        return RIDER_ATT_WRITE_NOT_PERMITTED;
+    }
+    if (!buffer || buffer_size != 2) {
+        return RIDER_ATT_INVALID_VALUE_LENGTH;
+    }
+    ccc = little_endian_read_16(buffer, 0);
+    if (ccc && ccc != mode) {
+        return RIDER_ATT_VALUE_NOT_ALLOWED;
+    }
+    if (ble_gatt_server_characteristic_ccc_set(connection_handle, att_handle, ccc) !=
+            GATT_OP_RET_SUCESS ||
+        ble_gatt_server_characteristic_ccc_get(connection_handle, att_handle) != ccc) {
+        return RIDER_ATT_UNLIKELY_ERROR;
+    }
+#if RCSP_BTMATE_EN
+    if (att_handle == RIDER_ATT_RCSP_NOTIFY_CCC_HANDLE && ccc &&
+        !rider_rcsp_owner) {
+        /* Only this peer may now submit writes to the SDK's one OTA session. */
+        rider_rcsp_owner = connection_handle;
+        ble_gatt_server_set_update_send(connection_handle, RIDER_ATT_RCSP_NOTIFY_VALUE_HANDLE,
+                                        ATT_OP_AUTO_READ_CCC);
+        set_rcsp_conn_handle(connection_handle);
+#if (defined(BT_CONNECTION_VERIFY) && (0 == BT_CONNECTION_VERIFY))
+        JL_rcsp_auth_reset();
+#endif
+    }
+#endif
+    log_info("Rider CCCD: conn=%04x handle=%04x mode=%04x\n", connection_handle, att_handle, ccc);
+    switch (att_handle) {
+    case RIDER_ATT_CORE_CONTROL_POINT_CCC_HANDLE:
+        if (!ccc) {
+            peer->cp_pending = 0;
+        }
+        break;
+    case RIDER_ATT_CORE_TEMPERATURE_CCC_HANDLE:
+        peer->core_pending = !!ccc;
+        break;
+    case RIDER_ATT_STANDARD_TEMPERATURE_CCC_HANDLE:
+        peer->standard_pending = !!ccc;
+        if (!ccc) {
+            peer->standard_was_valid = 0;
+        }
+        break;
+    case RIDER_ATT_BATTERY_CCC_HANDLE:
+        peer->battery_pending = !!ccc;
+        peer->battery_level = 0xff;
+        break;
+    }
+    return 0;
+}
+
+static void rider_close_peer(rider_peer_t *peer)
+{
+    if (peer && peer->handle) {
+        rider_history_close(peer->handle);
+        rider_heart_rate_release(peer->handle);
+#if RCSP_BTMATE_EN
+        if (rider_rcsp_owner == peer->handle) {
+            rider_rcsp_owner = 0;
+        }
+#endif
+        memset(peer, 0, sizeof(*peer));
     }
 }
 
-/** Consume GATT lifecycle events and keep the single-connection state coherent. */
+static void rider_stop_tx_timer(void)
+{
+    if (rider_tx_timer) {
+        sys_timer_del(rider_tx_timer);
+        rider_tx_timer = 0;
+    }
+}
+
+/** The common layer passes no handle on CAN_SEND_NOW. Pending work and
+ * confirmations remain associated with the original connection. */
 static int rider_event_packet_handler(int event, u8 *packet, u16 size, u8 *ext_param)
 {
-    u16 handle;
+    u16 h = packet && size >= 2 ? little_endian_read_16(packet, 0) : 0;
+    rider_peer_t *peer;
     rider_temperature_snapshot_t snapshot;
 
     switch (event) {
     case GATT_COMM_EVENT_CONNECTION_COMPLETE:
-        if (packet && size >= 2) {
-            rider_connection_handle = little_endian_read_16(packet, 0);
-            log_info("Rider connection: handle=%04x\n", rider_connection_handle);
-            rider_tick_count = 0;
-            rider_external_hr_age = 0;
-            rider_pending_cp_response_valid = 0;
-            rider_cp_indication_in_flight = 0;
-            rider_core_temperature_pending = 0;
-            rider_standard_temperature_pending = 0;
-            rider_battery_pending = 0;
-            rider_battery_level_valid = 0;
-            rider_estimator_set_external_heart_rate(0, 0);
+        if (!h || rider_find_peer(h)) {
+            break;
+        }
+        peer = rider_find_peer(0);
+        if (!peer) {
+            break;
+        }
+        peer->handle = h;
+        peer->battery_level = 0xff;
+        log_info("Rider connected: handle=%04x peers=%u\n", h,
+                 ble_comm_dev_get_connected_nums(GATT_ROLE_SERVER));
+        if (ext_param) {
+            /* Legacy LE Connection Complete address type followed by 6 octets. */
+            put_buf(&ext_param[7], 7);
+        }
+        if (!rider_tx_timer) {
+            rider_tx_tick = 0;
+            rider_tx_timer = sys_timer_add(NULL, rider_tx_timer_callback, RIDER_TX_TICK_MS);
+            if (!rider_tx_timer) {
+                log_error("Rider GATT TX timer unavailable\n");
+            }
+        }
+        if (ble_comm_dev_get_idle_index(GATT_ROLE_SERVER) != INVAIL_INDEX) {
+            int result = ble_gatt_server_adv_enable(1);
+            log_info("Rider advertising for second central: ret=%d\n", result);
+            (void)result;
         }
         break;
     case GATT_COMM_EVENT_CONNECTION_COMPLETE_FAIL:
-        log_info("Rider connection failed: status=%02x\n",
-                 ext_param ? ext_param[3] : 0);
+        log_info("Rider connection failed: status=%02x\n", ext_param ? ext_param[3] : 0);
         break;
     case GATT_COMM_EVENT_ENCRYPTION_REQUEST:
-        /* The common server auto-confirms Just Works when this returns 0. */
-        log_info("Rider security request: handle=%04x process=%d\n",
-                 packet && size >= 2 ? little_endian_read_16(packet, 0) : 0,
-                 ext_param ? ext_param[0] : 0);
+        log_info("Rider security request: handle=%04x process=%d\n", h, ext_param ? ext_param[0] : 0);
         break;
     case GATT_COMM_EVENT_ENCRYPTION_CHANGE:
-        if (packet && size >= 4) {
-            log_info("Rider security result: handle=%04x status=%d process=%d\n",
-                     little_endian_read_16(packet, 0), packet[2], packet[3]);
+        if (size >= 4) {
+            log_info("Rider security result: handle=%04x status=%d process=%d\n", h, packet[2], packet[3]);
         }
         break;
     case GATT_COMM_EVENT_DISCONNECT_COMPLETE:
-        if (packet && size >= 2) {
-            handle = little_endian_read_16(packet, 0);
-            log_info("Rider disconnect: handle=%04x reason=%02x\n",
-                     handle, size >= 3 ? packet[2] : 0);
-            if (handle == rider_connection_handle) {
-                rider_connection_handle = 0;
-                rider_external_hr_age = 0;
-                rider_pending_cp_response_valid = 0;
-                rider_cp_indication_in_flight = 0;
-                rider_core_temperature_pending = 0;
-                rider_standard_temperature_pending = 0;
-                rider_battery_pending = 0;
-                rider_battery_level_valid = 0;
-                rider_estimator_set_external_heart_rate(0, 0);
-
-                /* The common GATT layer re-enables advertising after this
-                 * callback returns, so prepare the latest payload without an
-                 * extra stop/start cycle. */
-                rider_estimator_copy_snapshot(&snapshot);
-                rider_make_advertisement(&snapshot);
-                rider_last_adv_valid = snapshot.valid ? 1 : 0;
-            }
+        log_info("Rider disconnect: handle=%04x reason=%02x\n", h, size >= 3 ? packet[2] : 0);
+        rider_close_peer(rider_find_peer(h));
+        if (!ble_comm_dev_get_connected_nums(GATT_ROLE_SERVER)) {
+            rider_stop_tx_timer();
+        }
+        /* If already advertising for another central, keep that payload intact
+         * until the normal refresh. Otherwise auto-ADV will use fresh data. */
+        if (ble_gatt_server_get_work_state() != BLE_ST_ADV) {
+            rider_estimator_copy_snapshot(&snapshot);
+            rider_make_advertisement(&snapshot);
+            rider_last_adv_core_centi = rider_core_frame_value(&snapshot);
         }
         break;
     case GATT_COMM_EVENT_SERVER_STATE:
-        if (packet && size >= 3) {
-            handle = little_endian_read_16(packet, 1);
-            log_info("Rider server state: state=%02x handle=%04x\n",
-                     packet[0], handle);
-            if ((packet[0] == BLE_ST_IDLE || packet[0] == BLE_ST_DISCONN) &&
-                handle == rider_connection_handle) {
-                rider_connection_handle = 0;
-                rider_external_hr_age = 0;
-                rider_pending_cp_response_valid = 0;
-                rider_cp_indication_in_flight = 0;
-                rider_core_temperature_pending = 0;
-                rider_standard_temperature_pending = 0;
-                rider_battery_pending = 0;
-                rider_battery_level_valid = 0;
-                rider_estimator_set_external_heart_rate(0, 0);
-            }
+        if (size >= 3) {
+            log_info("Rider server state: state=%02x handle=%04x\n", packet[0], little_endian_read_16(packet, 1));
         }
         break;
     case GATT_COMM_EVENT_MTU_EXCHANGE_COMPLETE:
-        if (packet && size >= 4) {
-            log_info("Rider MTU: handle=%04x mtu=%d\n",
-                     little_endian_read_16(packet, 0),
-                     little_endian_read_16(packet, 2));
+        if (size >= 4) {
+            log_info("Rider MTU: handle=%04x mtu=%d\n", h, little_endian_read_16(packet, 2));
         }
         break;
     case GATT_COMM_EVENT_CAN_SEND_NOW:
-        rider_try_send_pending_measurements();
-        rider_try_send_pending_cp_response();
+        rider_serve_peers(0);
         break;
     case GATT_COMM_EVENT_SERVER_INDICATION_COMPLETE:
-        /* The common layer reports connection and value handles in packet[0:4].
-         * Keep a queued response if an unrelated indication completes. */
-        if (packet && size >= 4) {
-            handle = little_endian_read_16(packet, 0);
-            log_info("Rider indication complete: conn=%04x handle=%04x\n",
-                     handle, little_endian_read_16(packet, 2));
-            if (handle == rider_connection_handle &&
-                little_endian_read_16(packet, 2) ==
-                    RIDER_ATT_CORE_CONTROL_POINT_VALUE_HANDLE) {
-                rider_cp_indication_in_flight = 0;
-                rider_try_send_pending_cp_response();
+        peer = rider_find_peer(h);
+        if (peer && size >= 4 && little_endian_read_16(packet, 2) == RIDER_ATT_CORE_CONTROL_POINT_VALUE_HANDLE) {
+            peer->cp_in_flight = 0;
+            log_info("Rider CP indication complete: conn=%04x status=%02x\n",
+                     h, ext_param ? ext_param[2] : 0);
+            /* After an ATT transaction timeout the bearer cannot start new
+             * requests. Let the collector reconnect with a fresh CCCD. */
+            if (ext_param && ext_param[2]) {
+                ble_comm_disconnect(h);
             }
         }
-        break;
-    default:
         break;
     }
     return GATT_OP_RET_SUCESS;
@@ -888,35 +889,23 @@ void rider_core_temp_gatt_init(void)
 {
     rider_temperature_snapshot_t snapshot;
 
-    rider_connection_handle = 0;
-    rider_tick_count = 0;
-    rider_external_hr_age = 0;
-    rider_pending_cp_response_valid = 0;
-    rider_cp_indication_in_flight = 0;
-    rider_core_temperature_pending = 0;
-    rider_standard_temperature_pending = 0;
-    rider_battery_pending = 0;
-    rider_battery_level_valid = 0;
-    rider_last_adv_valid = 0;
+    memset(rider_peers, 0, sizeof(rider_peers));
     rider_estimator_copy_snapshot(&snapshot);
     ble_comm_set_config_name(RIDER_CORE_TEMP_NAME, 0);
     ble_gatt_server_set_profile(rider_core_temp_profile_data,
                                 sizeof(rider_core_temp_profile_data));
     rider_make_advertisement(&snapshot);
-    rider_last_adv_valid = snapshot.valid ? 1 : 0;
+    rider_last_adv_core_centi = rider_core_frame_value(&snapshot);
     ble_gatt_server_set_adv_config(&rider_adv_config);
 }
 
 /** Stop the GATT common module and release protocol state. */
 void rider_core_temp_gatt_exit(void)
 {
-    rider_pending_cp_response_valid = 0;
-    rider_cp_indication_in_flight = 0;
-    rider_core_temperature_pending = 0;
-    rider_standard_temperature_pending = 0;
-    rider_battery_pending = 0;
-    rider_battery_level_valid = 0;
-    rider_connection_handle = 0;
+    rider_stop_tx_timer();
+    for (unsigned i = 0; i < ARRAY_SIZE(rider_peers); ++i) {
+        rider_close_peer(&rider_peers[i]);
+    }
     if (rider_gatt_ready) {
         ble_comm_exit();
         rider_gatt_ready = 0;
@@ -929,7 +918,7 @@ enum rider_ble_state rider_core_temp_ble_state(void)
     if (!rider_gatt_ready) {
         return RIDER_BLE_STATE_OFF;
     }
-    if (rider_connection_handle) {
+    if (ble_comm_dev_get_connected_nums(GATT_ROLE_SERVER)) {
         return RIDER_BLE_STATE_CONNECTED;
     }
     if (ble_gatt_server_get_work_state() == BLE_ST_ADV) {
@@ -944,65 +933,15 @@ void ble_module_enable(uint8_t enable)
     ble_comm_module_enable(enable);
 }
 
-/** Publish CORE and standard measurements at their documented cadences. */
+/** Sampling runs independently of BLE and supplies the latest snapshot even
+ * with both slots empty. Per-link transmissions run on the BT task. */
 void rider_core_temp_ble_tick(void)
 {
-    u8 core_frame[RIDER_CORE_FRAME_MAX];
-    u8 standard_value[RIDER_STANDARD_TEMPERATURE_FRAME_SIZE];
-    u16 core_frame_len;
-    u16 standard_value_len;
-    u8 pending_sent;
     rider_temperature_snapshot_t snapshot;
 
-    rider_tick_count++;
     rider_estimator_copy_snapshot(&snapshot);
-    if (snapshot.heart_rate_valid) {
-        if (rider_external_hr_age < 0xff) {
-            rider_external_hr_age++;
-        }
-        if (rider_external_hr_age >= RIDER_EXTERNAL_HR_TIMEOUT) {
-            rider_estimator_set_external_heart_rate(0, 0);
-            snapshot.heart_rate_valid = 0;
-        }
-    }
-
     rider_log_temperature_snapshot("BLE tick", &snapshot);
     rider_refresh_advertisement(&snapshot);
-    rider_refresh_battery();
-    if (!rider_connection_handle) {
-        return;
-    }
-
-    pending_sent = rider_try_send_pending_measurements();
-    rider_try_send_pending_cp_response();
-
-    core_frame_len = rider_make_core_frame(core_frame, sizeof(core_frame), &snapshot);
-    log_info("Rider CORE frame: len=%u handle=%04x\n", core_frame_len,
-             RIDER_ATT_CORE_TEMPERATURE_VALUE_HANDLE);
-    put_buf(core_frame, core_frame_len);
-    if (!(pending_sent & BIT(0))) {
-        rider_send_subscribed_value(rider_connection_handle,
-                                    RIDER_ATT_CORE_TEMPERATURE_VALUE_HANDLE,
-                                    RIDER_ATT_CORE_TEMPERATURE_CCC_HANDLE,
-                                    GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION,
-                                    core_frame, core_frame_len);
-    }
-
-    if ((rider_tick_count % RIDER_STANDARD_PERIOD_SECONDS) == 0) {
-        standard_value_len = rider_make_standard_temperature(standard_value,
-                                                              sizeof(standard_value),
-                                                              &snapshot);
-        log_info("Rider HTS frame: len=%u handle=%04x\n", standard_value_len,
-                 RIDER_ATT_STANDARD_TEMPERATURE_VALUE_HANDLE);
-        put_buf(standard_value, standard_value_len);
-        if (!(pending_sent & BIT(1))) {
-            rider_send_subscribed_value(rider_connection_handle,
-                                        RIDER_ATT_STANDARD_TEMPERATURE_VALUE_HANDLE,
-                                        RIDER_ATT_STANDARD_TEMPERATURE_CCC_HANDLE,
-                                        GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION,
-                                        standard_value, standard_value_len);
-        }
-    }
 }
 
 #endif

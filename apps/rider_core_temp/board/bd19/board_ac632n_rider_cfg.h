@@ -23,30 +23,51 @@
 //*********************************************************************************//
 #define TCFG_UART0_ENABLE					ENABLE_THIS_MOUDLE                     //串口打印模块使能
 #define TCFG_UART0_RX_PORT					NO_CONFIG_PORT                         //串口接收脚配置（用于打印可以选择NO_CONFIG_PORT）
-#define TCFG_UART0_TX_PORT  				IO_PORTA_00                            //串口发送脚配置
-#define TCFG_UART0_BAUDRATE  				1000000                                //串口波特率配置
+/* 排障临时：UART0 TX 回到 PA0，便于芯片夹夹取；量产可再改回悬空/他脚 */
+#define TCFG_UART0_TX_PORT  				IO_PORTA_00
+#define TCFG_UART0_BAUDRATE  				115200                                 //串口波特率配置
 
 //*********************************************************************************//
-//                              开发板诊断配置                                     //
+//                              产品板脚位 / 诊断配置                               //
 //*********************************************************************************//
 /*
- * AC632_DevKitBoard V2.0 的 LED1/2/3 与 IOKey1/2 位于 J12 接口，必须用跳线
- * 分别连接到下面的 MCU GPIO。默认映射只使用 PB0/PB1/PB4/PB5/PB6，PB7 保留
- * 给 M601，PA0 保留给 UART0 TX。若你的底板跳线不同，只修改这些板级宏。
+ * 新板脚位（产品已定）：
+ *   KEY1=PA1（承接旧电源键业务）、RED=PA7、BLUE=PA8、
+ *   温感=PB7（M601/GTM601 1-Wire）、调试串口=PA0（排障）、USB DP/DN 不改。
+ * 旧开发板 J12 跳线映射见 docs/BOARD_PINOUT.md；量产改脚只动本文件宏。
  */
 #define RIDER_BOARD_DIAG_ENABLE              1
-#define RIDER_BOARD_DIAG_LED1_PORT          IO_PORTB_06   // J12 LED1, 红色
-#define RIDER_BOARD_DIAG_LED2_PORT          IO_PORTB_05   // J12 LED2, 绿色
-#define RIDER_BOARD_DIAG_LED3_PORT          IO_PORTB_04   // J12 LED3, 蓝色
-#define RIDER_BOARD_DIAG_IOKEY1_PORT        IO_PORTB_00   // J12 IOKey1, 按下为低
-#define RIDER_BOARD_DIAG_IOKEY2_PORT        IO_PORTB_01   // J12 IOKey2, 按下为低
+/* 使能 KEY1(PA1) 电源键状态机（开机确认 / 长按软关机） */
+#define RIDER_POWER_KEY_ENABLE                1
+#define RIDER_BOARD_POWER_KEY_PORT           IO_PORTA_01   // KEY1，低电平有效（旧板 PB3）
+#define RIDER_BOARD_POWER_KEY_ACTIVE_LEVEL   0
+#define RIDER_BOARD_POWER_KEY_WAKEUP_INDEX   1            // wk_param.port[1]
+#define RIDER_BOARD_POWER_LED_PORT           IO_PORTA_07   // 红灯 / 电源指示，高电平亮（旧板 PB5）
+#define RIDER_BOARD_DIAG_LED1_PORT          IO_PORTA_07   // 红灯（与电源灯同脚，继续电源仲裁）
+#define RIDER_BOARD_DIAG_LED2_PORT          NO_CONFIG_PORT // 新板无独立绿灯；温度状态改挂蓝灯
+#define RIDER_BOARD_DIAG_LED3_PORT          IO_PORTA_08   // 蓝灯（传感器诊断，旧板 PB4）
+#define RIDER_BOARD_DIAG_IOKEY1_PORT        NO_CONFIG_PORT // KEY1 由电源状态机独占，诊断不再扫描
+#define RIDER_BOARD_DIAG_IOKEY2_PORT        NO_CONFIG_PORT  // 单键板，PA2 未连接
 #define RIDER_BOARD_DIAG_LED_ACTIVE_LEVEL   1
 #define RIDER_BOARD_DIAG_KEY_ACTIVE_LEVEL   0
 
-#define UART_DB_TX_PIN                      IO_PORTA_01                            //AT_CHART串口
-#define UART_DB_RX_PIN                      IO_PORTA_02
-#define UART_DB_RTS_PIN                     IO_PORTA_06
-#define UART_DB_CTS_PIN                     IO_PORTA_05
+/*
+ * The board bring-up firmware must provide a value to existing meters before
+ * an offline core-temperature calibration has passed its held-out-session
+ * gate. EXPERIMENTAL publishes both the filtered Skin field and the
+ * deterministic, unverified multi-sample Core candidate so real rides can be
+ * recorded. Keep STRICT for a later validated calibration; CONTACT_PROXY is
+ * retained only for comparing the older contact-only behavior.
+ */
+#ifndef RIDER_CORE_TEMP_PUBLISH_MODE
+#define RIDER_CORE_TEMP_PUBLISH_MODE         RIDER_CORE_TEMP_PUBLISH_EXPERIMENTAL
+#endif
+
+/* AT_CHART 调试口：勿占用 电源键 SW1(PA1)；本产品未使用，全部置空 */
+#define UART_DB_TX_PIN                      NO_CONFIG_PORT
+#define UART_DB_RX_PIN                      NO_CONFIG_PORT
+#define UART_DB_RTS_PIN                     NO_CONFIG_PORT
+#define UART_DB_CTS_PIN                     NO_CONFIG_PORT
 
 //*********************************************************************************//
 //                                 USB 配置                                        //
@@ -80,9 +101,10 @@
   SCL         SDA
   'A': IO_PORT_DP   IO_PORT_DM
   'B': IO_PORTA_09  IO_PORTA_10
-  'C': IO_PORTA_07  IO_PORTA_08
+  'C': IO_PORTA_07  IO_PORTA_08   ← 与红/蓝灯冲突，禁止选用
   'D': IO_PORTA_05  IO_PORTA_06
  */
+/* 必须保持 'B'：'C' 组会抢占 PA7/PA8 灯脚 */
 #define TCFG_HW_I2C0_PORTS                  'B'
 #define TCFG_HW_I2C0_CLK                    100000                                  //硬件IIC波特率
 
@@ -128,7 +150,7 @@
 #define TCFG_SOFTOFF_WAKEUP_KEY_DRIVER_ENABLE       DISABLE_THIS_MOUDLE  //软关机唤醒按键不丢键使能, 目前只支持IOKEY
 
 //请根据board.c中的wakeup_param列表填写
-#define TCFG_WAKEUP_PORT_POWER_SRC          BIT(1)  //唤醒口port[1]
+#define TCFG_WAKEUP_PORT_POWER_SRC          BIT(RIDER_BOARD_POWER_KEY_WAKEUP_INDEX) // KEY1=PA1, port[1]
 #define TCFG_WAKEUP_PORT_PREV_SRC           BIT(2)  //唤醒口port[2]
 #define TCFG_WAKEUP_PORT_NEXT_SRC           BIT(3)  //唤醒口port[3]
 
@@ -274,38 +296,30 @@
 //*********************************************************************************//
 //                                  充电参数配置                                   //
 //*********************************************************************************//
-//是否支持芯片内置充电
-#define TCFG_CHARGE_ENABLE					DISABLE_THIS_MOUDLE
+// Earlier Rider boards use an external charger.
+#ifndef RIDER_BOARD_V004
+#define RIDER_BOARD_V004 0
+#endif
+#define TCFG_CHARGE_ENABLE                  RIDER_BOARD_V004
 //是否支持开机充电
-#define TCFG_CHARGE_POWERON_ENABLE			DISABLE
+#define TCFG_CHARGE_POWERON_ENABLE          TCFG_CHARGE_ENABLE
 //是否支持拔出充电自动开机功能
 #define TCFG_CHARGE_OFF_POWERON_NE			DISABLE
 //是否支持lighting握手协议
 #define TCFG_HANDSHAKE_ENABLE               DISABLE
 #define TCFG_HANDSHAKE_IO_DATA1             IO_PORTB_02//握手IO靠近lighting座子中间的
 #define TCFG_HANDSHAKE_IO_DATA2             NO_CONFIG_PORT// PB7 reserved for M601 1-Wire
-/*
-充电截止电压可选配置：
-    CHARGE_FULL_V_3962  CHARGE_FULL_V_4002  CHARGE_FULL_V_4044  CHARGE_FULL_V_4086
-    CHARGE_FULL_V_4130  CHARGE_FULL_V_4175  CHARGE_FULL_V_4222  CHARGE_FULL_V_4270
-    CHARGE_FULL_V_4308  CHARGE_FULL_V_4349  CHARGE_FULL_V_4391  CHARGE_FULL_V_4434
-    CHARGE_FULL_V_4472  CHARGE_FULL_V_4517  CHARGE_FULL_V_4564  CHARGE_FULL_V_4611
-*/
-#define TCFG_CHARGE_FULL_V					CHARGE_FULL_V_4222
-/*
-充电截止电流可选配置：
-    CHARGE_FULL_mA_2	CHARGE_FULL_mA_5	CHARGE_FULL_mA_7	 CHARGE_FULL_mA_10
-    CHARGE_FULL_mA_15	CHARGE_FULL_mA_20	CHARGE_FULL_mA_25	 CHARGE_FULL_mA_30
-*/
-#define TCFG_CHARGE_FULL_MA					CHARGE_FULL_mA_10
-/*
-充电电流可选配置：
-    CHARGE_mA_20		CHARGE_mA_30		CHARGE_mA_40		CHARGE_mA_50
-    CHARGE_mA_60		CHARGE_mA_70		CHARGE_mA_80		CHARGE_mA_90
-    CHARGE_mA_100		CHARGE_mA_110		CHARGE_mA_120		CHARGE_mA_140
-    CHARGE_mA_160		CHARGE_mA_180		CHARGE_mA_200		CHARGE_mA_220
- */
-#define TCFG_CHARGE_MA						CHARGE_mA_50
+/* Select two steps below the factory 4.2 V trim. With no 3 mA termination
+ * setting, 5 mA ends the 30 mA charge cycle earlier. */
+#if RIDER_BOARD_V004
+#define TCFG_CHARGE_FULL_V                  CHARGE_FULL_V_4130
+#define TCFG_CHARGE_FULL_MA                 CHARGE_FULL_mA_5
+#define TCFG_CHARGE_MA                      CHARGE_mA_30
+#else
+#define TCFG_CHARGE_FULL_V                  CHARGE_FULL_V_4222
+#define TCFG_CHARGE_FULL_MA                 CHARGE_FULL_mA_10
+#define TCFG_CHARGE_MA                      CHARGE_mA_50
+#endif
 
 //*********************************************************************************//
 //                                  LED 配置                                       //
@@ -331,8 +345,14 @@
 //*********************************************************************************//
 //                                  低功耗配置                                     //
 //*********************************************************************************//
-//#define TCFG_LOWPOWER_POWER_SEL				PWR_DCDC15
-#define TCFG_LOWPOWER_POWER_SEL				PWR_LDO15                    //电源模式设置，可选DCDC和LDO
+/* Only the revised v0.0.4 has L2 from SW to BTAVDD and the C13 reservoir. */
+#if RIDER_BOARD_V004
+#define TCFG_LOWPOWER_POWER_SEL             PWR_DCDC15
+#define TCFG_VD13_CAP_EN                    1
+#else
+#define TCFG_LOWPOWER_POWER_SEL             PWR_LDO15
+#define TCFG_VD13_CAP_EN                    0
+#endif
 #define TCFG_LOWPOWER_BTOSC_DISABLE			0                            //低功耗模式下BTOSC是否保持
 #define TCFG_LOWPOWER_LOWPOWER_SEL			SLEEP_EN                     //SNIFF状态下芯片是否进入powerdown
 /*强VDDIO等级配置,可选：
@@ -341,9 +361,8 @@
 #define TCFG_LOWPOWER_VDDIOM_LEVEL			VDDIOM_VOL_30V
 /*弱VDDIO等级配置，可选：
     VDDIOW_VOL_21V    VDDIOW_VOL_24V    VDDIOW_VOL_28V    VDDIOW_VOL_32V*/
-#define TCFG_LOWPOWER_VDDIOW_LEVEL			VDDIOW_VOL_28V               //弱VDDIO等级配置
+#define TCFG_LOWPOWER_VDDIOW_LEVEL			VDDIOW_VOL_28V               //回到 SDK 默认弱档，3.2V 在现板会 LVD 更密
 #define TCFG_LOWPOWER_OSC_TYPE              OSC_TYPE_LRC
-#define TCFG_VD13_CAP_EN					0//有BT_AVDD引脚电容,可以置1,否则要配0
 
 
 //*********************************************************************************//
@@ -359,14 +378,16 @@
 //                                  系统配置                                         //
 //*********************************************************************************//
 #define TCFG_AUTO_SHUT_DOWN_TIME		          0   //没有蓝牙连接自动关机时间
-#define RIDER_BATTERY_EMPTY_MV                     3300   //VBAT voltage mapped to 0 percent
-#define RIDER_BATTERY_FULL_MV                      4220   //VBAT voltage mapped to 100 percent
-#if (TCFG_LOWPOWER_POWER_SEL == PWR_DCDC15)
-#define TCFG_SYS_LVD_EN						      1   //dcdc模式电压低于2.4v的时候切为LDO模式，需要开启电量检测
+#if RIDER_BOARD_V004
+#define RIDER_BATTERY_EMPTY_MV                     2730   // below this reading reports 0%
+#define RIDER_BATTERY_FULL_MV                      4130   // display endpoint for derated CV; safety limit is 4.20 V
 #else
-#define TCFG_SYS_LVD_EN						      1   //电量检测使能
+#define RIDER_BATTERY_EMPTY_MV                     3300   // 3.6V 锂电空电（截止附近）
+#define RIDER_BATTERY_FULL_MV                      4200   // 充电电压 >=4.2V 视为满电
 #endif
-#define TCFG_POWER_ON_NEED_KEY				      0	  //是否需要按按键开机配置
+/* BD19 needs battery monitoring to fall back to LDO at low VBAT. */
+#define TCFG_SYS_LVD_EN                     RIDER_BOARD_V004
+#define TCFG_POWER_ON_NEED_KEY				      0	  //通用按键关闭；KEY1(PA1) 由 modules/power 独占
 #define TCFG_HID_AUTO_SHUTDOWN_TIME              (0 * 60)      //HID无操作自动关机(单位：秒)
 
 //*********************************************************************************//
@@ -375,6 +396,13 @@
 #define TCFG_USER_TWS_ENABLE                      0   //tws功能使能
 #define TCFG_USER_BLE_ENABLE                      1   //BLE功能使能,---使能后,请配置TCFG_BLE_DEMO_SELECT选择DEMO例子
 #define TCFG_USER_EDR_ENABLE                      0   //Rider only exposes BLE
+
+/* BD19 bt_max_pwr_set() 的第 4 项为 BLE，最高 10 档。旧 LDO 板保留原档以限制 TX 峰值。 */
+#if RIDER_BOARD_V004
+#define RIDER_BLE_POWER_LEVEL                     10
+#else
+#define RIDER_BLE_POWER_LEVEL                     6
+#endif
 
 #define USER_SUPPORT_PROFILE_SPP                   0
 #define USER_SUPPORT_PROFILE_HFP                   0
@@ -426,8 +454,6 @@
 // or re-enable a second Bluetooth role when this header is reused.
 #undef TCFG_LOWPOWER_LOWPOWER_SEL
 #define TCFG_LOWPOWER_LOWPOWER_SEL 0
-#undef TCFG_SYS_LVD_EN
-#define TCFG_SYS_LVD_EN 0
 #undef TCFG_USER_EDR_ENABLE
 #define TCFG_USER_EDR_ENABLE 0
 #undef USER_SUPPORT_PROFILE_SPP
@@ -454,8 +480,6 @@
 #define TCFG_TOUCH_KEY_ENABLE DISABLE_THIS_MOUDLE
 #undef TCFG_HANDSHAKE_ENABLE
 #define TCFG_HANDSHAKE_ENABLE DISABLE
-#undef TCFG_CHARGE_ENABLE
-#define TCFG_CHARGE_ENABLE DISABLE_THIS_MOUDLE
 #undef TCFG_AUDIO_ENABLE
 #define TCFG_AUDIO_ENABLE DISABLE_THIS_MOUDLE
 #undef TCFG_PC_ENABLE

@@ -16,7 +16,6 @@
 #if CONFIG_APP_RIDER_CORE_TEMP
 
 #define RIDER_RF_POWER_LEVEL       10
-#define RIDER_BLE_POWER_LEVEL      6
 
 BT_CONFIG bt_cfg = {
     .edr_name = RIDER_CORE_TEMP_NAME,
@@ -164,6 +163,7 @@ void cfg_file_parse(u8 idx)
     rider_load_mac();
     bt_cfg.rf_power = RIDER_RF_POWER_LEVEL;
     bt_max_pwr_set(bt_cfg.rf_power, 5, 8, RIDER_BLE_POWER_LEVEL);
+    log_info("BLE TX level=%u\n", (unsigned)RIDER_BLE_POWER_LEVEL);
     lp_winsize_init(&lp_winsize);
 }
 

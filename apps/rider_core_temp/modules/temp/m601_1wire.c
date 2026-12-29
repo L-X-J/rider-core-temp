@@ -28,6 +28,7 @@
  * libraries used by this target.  Keep the timing primitive local to the
  * product sensor driver and use the same timer path as the SDK charge driver. */
 extern const int set_to_close_timer0_delay;
+extern void clr_wdt(void);
 
 static void rider_delay_us(u32 usec)
 {
@@ -50,7 +51,24 @@ static void rider_delay_us(u32 usec)
     }
 }
 
+/* M601 requires the eight slots of one command/data byte to stay contiguous.
+ * Lock one complete byte (about 560 us) rather than each individual edge: a BLE
+ * interrupt between bits can otherwise corrupt the scratchpad at a fixed timer
+ * phase.  Byte boundaries and the reset recovery remain interruptible so the
+ * controller is never blocked for the full nine-byte frame. */
+static void rider_1wire_lock(void)
+{
+    local_irq_disable();
+}
+
+static void rider_1wire_unlock(void)
+{
+    local_irq_enable();
+    clr_wdt();
+}
+
 static rider_temperature_sample_t rider_latest_sample;
+static rider_m601_diag_t rider_m601_diag;
 static u16 rider_conversion_timeout;
 static u8 rider_conversion_pending;
 static u8 rider_m601_crc8(const u8 *data, u8 length);
@@ -75,7 +93,8 @@ static void rider_1wire_release(void)
 {
     gpio_set_die(RIDER_M601_DQ_PORT, 1);
     gpio_set_pull_down(RIDER_M601_DQ_PORT, 0);
-    gpio_set_pull_up(RIDER_M601_DQ_PORT, 1);
+    /* 外部 4.7k 上拉即可；内部上拉会从 VDDIO 灌电流，LVD 时会把 IO 轨拉塌 */
+    gpio_set_pull_up(RIDER_M601_DQ_PORT, 0);
     gpio_direction_input(RIDER_M601_DQ_PORT);
 }
 
@@ -91,18 +110,38 @@ static void rider_1wire_drive_low(void)
 static u8 rider_1wire_reset_presence(void)
 {
     u8 present;
+    u8 dq_idle_high;
 
+    /* Sample the idle level before the bounded reset/presence window. */
+    rider_1wire_release();
+    dq_idle_high = (gpio_read(RIDER_M601_DQ_PORT) != 0);
+    if (dq_idle_high) {
+        rider_m601_diag.bus_flags |= RIDER_M601_BUS_FLAG_DQ_IDLE_HI;
+    } else {
+        rider_m601_diag.bus_flags &= (u8)~RIDER_M601_BUS_FLAG_DQ_IDLE_HI;
+    }
+
+    /* Keep the reset-low width and presence sample in one critical window.
+     * An interrupt may lengthen the 480 us pulse beyond the sensor's reset
+     * timing, while a longer 410 us recovery after the sample is harmless. */
+    rider_1wire_lock();
     rider_1wire_drive_low();
     rider_delay_us(480);
     rider_1wire_release();
     rider_delay_us(70);
     present = (gpio_read(RIDER_M601_DQ_PORT) == 0);
+    rider_1wire_unlock();
+    if (present) {
+        rider_m601_diag.bus_flags |= RIDER_M601_BUS_FLAG_PRESENCE;
+    } else {
+        rider_m601_diag.bus_flags &= (u8)~RIDER_M601_BUS_FLAG_PRESENCE;
+    }
     rider_delay_us(410);
     return present;
 }
 
-/** Write one 1-Wire time slot, least significant bit first. */
-static void rider_1wire_write_bit(u8 value)
+/** Write one 1-Wire time slot while the caller owns the IRQ critical section. */
+static void rider_1wire_write_bit_locked(u8 value)
 {
     rider_1wire_drive_low();
     if (value) {
@@ -116,8 +155,8 @@ static void rider_1wire_write_bit(u8 value)
     }
 }
 
-/** Read one 1-Wire time slot at the timing used by the supplied sample. */
-static u8 rider_1wire_read_bit(void)
+/** Read one 1-Wire time slot while the caller owns the IRQ critical section. */
+static u8 rider_1wire_read_bit_locked(void)
 {
     u8 value;
 
@@ -130,26 +169,30 @@ static u8 rider_1wire_read_bit(void)
     return value;
 }
 
-/** Transmit a byte with the 1-Wire LSB-first convention. */
+/** Transmit one uninterrupted byte with the 1-Wire LSB-first convention. */
 static void rider_1wire_write_byte(u8 value)
 {
     u8 bit;
 
+    rider_1wire_lock();
     for (bit = 0; bit < 8; ++bit) {
-        rider_1wire_write_bit(value & 0x01);
+        rider_1wire_write_bit_locked(value & 0x01);
         value >>= 1;
     }
+    rider_1wire_unlock();
 }
 
-/** Receive a byte with the 1-Wire LSB-first convention. */
+/** Receive one uninterrupted byte with the 1-Wire LSB-first convention. */
 static u8 rider_1wire_read_byte(void)
 {
     u8 bit;
     u8 value = 0;
 
+    rider_1wire_lock();
     for (bit = 0; bit < 8; ++bit) {
-        value |= (u8)(rider_1wire_read_bit() << bit);
+        value |= (u8)(rider_1wire_read_bit_locked() << bit);
     }
+    rider_1wire_unlock();
     return value;
 }
 
@@ -209,14 +252,20 @@ static int rider_m601_decode(const u8 *scratchpad, int16_t *temperature_centi)
 }
 
 /** Advance the sequence and publish an unavailable sample after a failure. */
-static void rider_m601_record_failure(u8 status)
+static void rider_m601_record_failure(u8 status, u8 phase)
 {
     rider_latest_sample.sequence++;
     rider_latest_sample.valid = 0;
     rider_latest_sample.status = status;
     rider_latest_sample.temperature_centi = 0x7fff;
-    log_info("M601 sample failure: seq=%u status=%u valid=0 temp_centi=32767\n",
-             (unsigned)rider_latest_sample.sequence, (unsigned)status);
+    rider_m601_diag.fail_phase = phase;
+    if (rider_m601_diag.fail_streak < 255) {
+        rider_m601_diag.fail_streak++;
+    }
+    log_info("M601 sample failure: seq=%u status=%u phase=%u streak=%u bus=0x%02x valid=0\n",
+             (unsigned)rider_latest_sample.sequence, (unsigned)status,
+             (unsigned)phase, (unsigned)rider_m601_diag.fail_streak,
+             (unsigned)rider_m601_diag.bus_flags);
 }
 
 /** Read and validate the scratchpad after the conversion delay expires. */
@@ -235,7 +284,8 @@ static void rider_m601_complete_conversion(void *priv)
     rider_conversion_pending = 0;
 
     if (!rider_1wire_reset_presence()) {
-        rider_m601_record_failure(RIDER_TEMP_STATUS_NO_DEVICE);
+        rider_m601_record_failure(RIDER_TEMP_STATUS_NO_DEVICE,
+                                  RIDER_M601_PHASE_NO_PRESENCE_READ);
         return;
     }
 
@@ -246,13 +296,36 @@ static void rider_m601_complete_conversion(void *priv)
     }
 
     status = rider_m601_decode(scratchpad, &temperature_centi);
+    /* CRC 失败再读一次暂存器，规避偶发时隙被拉长 */
+    if (status == RIDER_TEMP_STATUS_CRC_ERROR) {
+        if (rider_1wire_reset_presence()) {
+            rider_1wire_write_byte(0xcc);
+            rider_1wire_write_byte(0xbe);
+            for (index = 0; index < RIDER_M601_SCRATCHPAD_SIZE; ++index) {
+                scratchpad[index] = rider_1wire_read_byte();
+            }
+            status = rider_m601_decode(scratchpad, &temperature_centi);
+        }
+    }
     rider_latest_sample.sequence++;
     rider_latest_sample.status = (u8)status;
     rider_latest_sample.valid = (status == RIDER_TEMP_STATUS_OK);
     if (rider_latest_sample.valid) {
         rider_latest_sample.temperature_centi = temperature_centi;
+        rider_m601_diag.fail_phase = RIDER_M601_PHASE_OK;
+        rider_m601_diag.fail_streak = 0;
     } else {
         rider_latest_sample.temperature_centi = 0x7fff;
+        if (status == RIDER_TEMP_STATUS_CRC_ERROR) {
+            rider_m601_diag.fail_phase = RIDER_M601_PHASE_CRC;
+        } else if (status == RIDER_TEMP_STATUS_RANGE_ERROR) {
+            rider_m601_diag.fail_phase = RIDER_M601_PHASE_RANGE;
+        } else {
+            rider_m601_diag.fail_phase = RIDER_M601_PHASE_OK;
+        }
+        if (rider_m601_diag.fail_streak < 255) {
+            rider_m601_diag.fail_streak++;
+        }
     }
     rider_m601_log_sample(scratchpad, status, temperature_centi);
     rider_1wire_release();
@@ -262,7 +335,9 @@ static void rider_m601_complete_conversion(void *priv)
 void rider_temp_init(void)
 {
     memset(&rider_latest_sample, 0, sizeof(rider_latest_sample));
+    memset(&rider_m601_diag, 0, sizeof(rider_m601_diag));
     rider_latest_sample.status = RIDER_TEMP_STATUS_NO_DEVICE;
+    rider_m601_diag.fail_phase = RIDER_M601_PHASE_NO_PRESENCE_CONVERT;
     rider_conversion_timeout = 0;
     rider_conversion_pending = 0;
     log_info("M601 init: port=PB7 convert_delay_ms=%u crc_check=%u\n",
@@ -288,7 +363,8 @@ void rider_temp_start_conversion(void)
         return;
     }
     if (!rider_1wire_reset_presence()) {
-        rider_m601_record_failure(RIDER_TEMP_STATUS_NO_DEVICE);
+        rider_m601_record_failure(RIDER_TEMP_STATUS_NO_DEVICE,
+                                  RIDER_M601_PHASE_NO_PRESENCE_CONVERT);
         return;
     }
 
@@ -301,7 +377,8 @@ void rider_temp_start_conversion(void)
                                                 RIDER_M601_CONVERT_DELAY_MS);
     if (!rider_conversion_timeout) {
         rider_conversion_pending = 0;
-        rider_m601_record_failure(RIDER_TEMP_STATUS_NO_DEVICE);
+        rider_m601_record_failure(RIDER_TEMP_STATUS_NO_DEVICE,
+                                  RIDER_M601_PHASE_TIMER);
         rider_1wire_release();
     }
 }
@@ -320,6 +397,15 @@ int rider_temp_copy_latest(rider_temperature_sample_t *sample)
     }
     memcpy(sample, &rider_latest_sample, sizeof(*sample));
     return 1;
+}
+
+/** 拷贝 M601 总线诊断供 BLE 0x2111 编码。 */
+void rider_temp_copy_m601_diag(rider_m601_diag_t *diag)
+{
+    if (!diag) {
+        return;
+    }
+    *diag = rider_m601_diag;
 }
 
 #endif

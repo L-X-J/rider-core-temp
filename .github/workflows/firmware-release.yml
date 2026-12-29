@@ -1,0 +1,66 @@
+name: Firmware release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  firmware:
+    name: Test and package AC6321A4 · v004
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            apps/common
+            apps/rider_core_temp
+            cpu/bd19
+            docs
+            include_lib
+            scripts
+            tools
+      - name: Test firmware contracts and calibration on the host
+        run: |
+          cc --version
+          python3 -B -m unittest discover -s tools -p 'test_rider_*.py' -v
+      - name: Install Linux packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            make curl ca-certificates xz-utils libsm6 libice6 libxkbcommon0 \
+            libfontconfig1 libfreetype6 libgl1 libgbm1 libdrm2 libegl1 \
+            libxrender1 libx11-xcb1 libxcb-randr0 libxext6
+      - name: Download and verify the Jieli compiler and packaging tools
+        run: ./scripts/setup-jieli.sh
+      - name: Compile v004 and package FW and UFW offline
+        run: ./scripts/build-firmware.sh
+      - name: Upload firmware and checksums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rider-core-temp-firmware-v004
+          path: |
+            dist/firmware/rider-core-temp-v004-*.elf
+            dist/firmware/rider-core-temp-v004-*.fw
+            dist/firmware/rider-core-temp-v004-*.ufw
+            dist/firmware/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+      - name: Show firmware checksums
+        working-directory: dist/firmware
+        run: |
+          {
+            echo '### Rider CoreTemp · AC6321A4 · v004'
+            echo 'DC/DC boards with on-chip charging only. Use the .ufw file for the app.'
+            echo '```text'
+            cat SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

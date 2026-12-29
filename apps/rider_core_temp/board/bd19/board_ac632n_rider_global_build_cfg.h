@@ -9,7 +9,7 @@
 /* Following Macros Affect Periods Of Both Code Compiling And Post-build */
 
 #define CONFIG_DOUBLE_BANK_ENABLE               0       //单双备份选择(若打开了改宏,FLASH结构变为双备份结构，适用于接入第三方协议的OTA， PS: JL-OTA同样支持双备份升级, 需要根据实际FLASH大小同时配置CONFIG_FLASH_SIZE)
-#define CONFIG_APP_OTA_ENABLE                   0       //是否支持RCSP升级(JL-OTA)
+#define CONFIG_APP_OTA_ENABLE                   1       //是否支持RCSP升级(JL-OTA)
 
 #define CONFIG_UPDATE_JUMP_TO_MASK              0   	//配置升级到loader的方式0为直接reset,1为跳转(适用于芯片电源由IO口KEEP住的方案,需要注意检查跳转前是否将使用DMA的硬件模块全部关闭)
 
@@ -25,7 +25,7 @@
 #define FLASH_SIZE_2M							0x200000
 #define FLASH_SIZE_4M							0x400000
 
-#define CONFIG_FLASH_SIZE                       FLASH_SIZE_1M    //配置FLASH大小
+#define CONFIG_FLASH_SIZE                       FLASH_SIZE_512K    //配置FLASH大小
 
 
 /* Above Macros Affect Periods Of Both Code Compiling And Post-build */
@@ -60,11 +60,12 @@
 #endif
 
 //partial platform check this config to select the uart IO for wired update
-#define CONFIG_UART_UPDATE_PIN                  PB05
+#define CONFIG_UART_UPDATE_PIN                  PA00
 
-//isd_download loader/uboot/update_loader debug io config
-//#define CONFIG_UBOOT_DEBUG_PIN                  PA05
-//#define CONFIG_UBOOT_DEBUG_BAUD_RATE            1000000
+// Keep boot/OTA diagnostics on the same wire and terminal settings as the
+// Rider application UART0. These stages do not drive the pin concurrently.
+#define CONFIG_UBOOT_DEBUG_PIN                  PA00  /* 排障：与应用 UART0 同脚 PA0 */
+#define CONFIG_UBOOT_DEBUG_BAUD_RATE            115200
 
 //config long-press reset io pin,time,trigger level
 #if CONFIG_LP_TOUCH_KEY_EN
@@ -90,7 +91,9 @@
 //#define CONFIG_VDDIO_LVD_LEVEL                  4 ////VDDIO_LVD挡位，0: 1.55V   1: 1.70V   2: 1.85V   3: 2.00V   4: 2.15V   5: 2.30V   6: 2.45V   7: 2.60V
 
 //with single-bank mode,actual vm size should larger this VM_LEAST_SIZE,and dual bank mode,actual vm size equals this;
-#define CONFIG_VM_LEAST_SIZE                    8K
+/* Prevent the single-bank packer from shrinking VM below the 68 KiB
+ * RCSP loader minimum when allocating RLOG on the 512 KiB AC6321A4. */
+#define CONFIG_VM_LEAST_SIZE                    72K
 //config whether erased this area when do a update,1-No Operation,0-Erase
 #define CONFIG_VM_OPT							1
 
@@ -98,10 +101,10 @@
 #define CONFIG_BTIF_OPT							1
 
 //reserved two custom cfg area for the future definition
-//#define CONFIG_RESERVED_AREA1					EXIF1
+#define CONFIG_RESERVED_AREA1                   RLOG
 #ifdef CONFIG_RESERVED_AREA1
 #define CONFIG_RESERVED_AREA1_ADDR				AUTO
-#define CONFIG_RESERVED_AREA1_LEN				0x1000
+#define CONFIG_RESERVED_AREA1_LEN               0x10000
 #define CONFIG_RESERVED_AREA1_OPT				1
 //#define CONFIG_RESERVED_AREA1_FILE				anc_gains.bin
 #endif
