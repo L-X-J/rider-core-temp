@@ -18,13 +18,13 @@ A GT-M601 probe measures skin temperature. An AC6321A4 transmits readings over B
 
 ## Try the app
 
-- **Install Android 1.5.2** — Sign in to GitHub, open [Android release APK](https://github.com/L-X-J/rider-core-temp/actions/workflows/android-release.yml) and download `rider-core-temp-android-arm64-release` from the latest successful `master` run. Use an ARM64 phone running Android 10 or later. [Verify the certificate](docs/android-signing.md) before installing. If you used an older test build, export your data before uninstalling it.
+- **Install Android 1.5.2** — Sign in to GitHub, open [Android release APK](https://github.com/L-X-J/rider-core-temp/actions/workflows/android-release.yml) and download `rider-core-temp-android-arm64-release` from the latest `master` run that completed signing. Use an ARM64 phone running Android 10 or later. [Verify the certificate](docs/android-signing.md) before installing. If you used an older test build, export your data before uninstalling it.
 - **Without hardware** — Run the [Android app](mobile/) in demo mode using the commands below to explore simulated readings and charts.
 - **With a sensor** — Allow Bluetooth scanning and connect to `ICXL-RTemp`. See the [DURA notes](apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入) to check heart rate forwarding.
 
 ## Firmware 0.5.1 · v004
 
-Sign in to GitHub, open [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) and download **rider-core-temp-firmware-v004** from a successful `master` run. After extraction, run `shasum -a 256 -c SHA256SUMS`. Use `.elf` for debugging, `.fw` with the Jieli tools and `.ufw` in the app.
+Sign in to GitHub, open [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) and download **rider-core-temp-firmware-v004** from a `master` run that completed packaging. After extraction, run `shasum -a 256 -c SHA256SUMS`. Use `.elf` for debugging, `.fw` with the Jieli tools and `.ufw` in the app.
 
 **For AC6321A4 boards with L2, C13, DC/DC and on-chip charging only.** Do not install on legacy LDO or external-charger boards such as v0.0.3-SL. Use wired programming when migrating from a version older than 0.5.0 because the [flash layout](docs/build.md#flash-分区) changed. End-to-end OTA is awaiting hardware validation.
 
@@ -51,6 +51,8 @@ The [`rider-freeze-20261209` archive](https://github.com/L-X-J/rider-core-temp/t
 The archive also contains v0.0.2 fabrication files. Match the Gerbers, BOM and placement file to one PCB revision. Check sensor, antenna and battery clearances before printing. Firmware 0.3.0 was packaged offline. OTA has not been verified on a device.
 
 ## Run from source
+
+Each push to `master` checks Android and firmware independently. A product builds when both its build inputs and its version change in that push. Maintainers can also [start a build manually](docs/releases.md).
 
 Install Flutter 3.38.5, JDK 17 and Android SDK 36. Connect an Android phone or start an emulator to try the [1.5.2 app](mobile/). Omit `--dart-define=RIDER_DEMO=true` to connect to a real sensor.
 

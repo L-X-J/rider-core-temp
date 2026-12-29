@@ -1,19 +1,46 @@
 name: Firmware release
 
 on:
+  push:
+    branches: [master]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: firmware-release-${{ github.ref }}
+  group: firmware-release-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
+  changes:
+    name: Check firmware code and version
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/release-changes.py
+            /apps/rider_core_temp/include/rider_core_temp.h
+      - id: check
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: python3 scripts/release-changes.py firmware
+
   firmware:
     name: Test and package AC6321A4 · v004
-    if: github.ref == 'refs/heads/master'
+    needs: changes
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/master' &&
+          (github.event_name == 'workflow_dispatch' ||
+           (needs.changes.result == 'success' && needs.changes.outputs.build == 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

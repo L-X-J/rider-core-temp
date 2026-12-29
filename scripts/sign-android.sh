@@ -24,8 +24,11 @@ fi
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rider-sign.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
-    [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch && ${GITHUB_REF:-} == refs/heads/master ]] ||
-        fail "Signing requires a manual run on master."
+    [[ ${GITHUB_REF:-} == refs/heads/master ]] || fail "Signing requires master."
+    case "${GITHUB_EVENT_NAME:-}" in
+        push|workflow_dispatch) ;;
+        *) fail "Signing requires a master push or manual run." ;;
+    esac
     [[ -n ${ANDROID_KEYSTORE_BASE64:-} ]] || fail "Missing signing keystore."
     [[ -n ${ANDROID_KEYSTORE_PASSWORD:-} ]] || fail "Missing signing password."
     [[ -n ${ANDROID_SIGNING_CERT_SHA256:-} ]] || fail "Missing certificate fingerprint."

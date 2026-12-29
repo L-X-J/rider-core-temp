@@ -18,13 +18,13 @@ Rider 用 GT-M601 探头测量贴肤温度，由 AC6321A4 通过低功耗蓝牙�
 
 ## 先体验 App
 
-- **安装 Android 1.5.2**　登录 GitHub，打开 [Android release APK](https://github.com/L-X-J/rider-core-temp/actions/workflows/android-release.yml)，选择 `master` 最近一次成功的运行，在 **Artifacts** 下载 `rider-core-temp-android-arm64-release`。支持 Android 10 及以上的 ARM64 手机。解压后按[签名说明](docs/android-signing.md)核对证书。旧测试包用户请先导出数据，卸载后再安装。
+- **安装 Android 1.5.2**　登录 GitHub，打开 [Android release APK](https://github.com/L-X-J/rider-core-temp/actions/workflows/android-release.yml)，选择 `master` 最近一次签名成功的运行，在 **Artifacts** 下载 `rider-core-temp-android-arm64-release`。支持 Android 10 及以上的 ARM64 手机。解压后按[签名说明](docs/android-signing.md)核对证书。旧测试包用户请先导出数据，卸载后再安装。
 - **没有硬件**　用 [App 源码](mobile/)运行下方的离线演示，查看模拟数据和曲线。
 - **已有胸带**　开启蓝牙并授权扫描，连接 `ICXL-RTemp`。需要心率时，按 [DURA 接入说明](apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入)核对码表是否在转发心率。
 
 ## 固件 0.5.1 · v004
 
-登录 GitHub，在 [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) 选择 `master` 上的成功运行，下载 **rider-core-temp-firmware-v004**。解压后按[构建与下载说明](docs/build.md#github-actions)核对 SHA-256。包内提供调试用 `.elf`、杰理工具使用的 `.fw` 和 App 读取的 `.ufw`。
+登录 GitHub，在 [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) 选择 `master` 上打包成功的运行，下载 **rider-core-temp-firmware-v004**。解压后按[构建与下载说明](docs/build.md#github-actions)核对 SHA-256。包内提供调试用 `.elf`、杰理工具使用的 `.fw` 和 App 读取的 `.ufw`。
 
 **仅适用于装有 L2、C13 的 AC6321A4 DC/DC 片内充电板。** 旧 LDO 板和外置充电板（包括 v0.0.3-SL）不能使用。首次从 0.5.0 之前的版本迁移涉及[分区变化](docs/build.md#flash-分区)，建议有线烧录。完整 OTA 链路仍待实机验证。
 
@@ -51,6 +51,8 @@ Rider 用 GT-M601 探头测量贴肤温度，由 AC6321A4 通过低功耗蓝牙�
 归档里也有 v0.0.2 的制造文件。制板前请按 PCB 版本核对 Gerber、物料和贴片坐标。打印前核实探头、天线与电池的装配空间。固件 0.3.0 已完成离线打包，尚未验证实机 OTA。
 
 ## 从源码运行
+
+向 `master` 推送时，App 和固件分别检查代码和版本。两者在同一次推送中都有变化时，对应工作流自动打包。也可手动重建。详见[自动构建条件](docs/releases.md#自动构建条件)。
 
 在 Android 上体验 1.5.2 可只检出 [App 源码](mobile/)和构建脚本。安装 Flutter 3.38.5、JDK 17 和 Android SDK 36，连接 Android 手机或启动模拟器后执行以下命令。连接真实设备时去掉 `--dart-define=RIDER_DEMO=true`。
 

@@ -8,8 +8,8 @@
 
 ### GitHub Actions
 
-1. 登录 GitHub，打开 [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml)。维护者选择 **Run workflow → master → Run workflow**，已有成功运行时可以直接下载。
-2. 核对分支、提交和版本，在 **Artifacts** 下载 `rider-core-temp-firmware-v004`。压缩包保留 14 天。解压后在该目录运行 `shasum -a 256 -c SHA256SUMS`，Linux 也可使用 `sha256sum -c SHA256SUMS`。三个文件都应显示 `OK`。
+1. 登录 GitHub，打开 [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml)。向 `master` 同时推送固件构建输入和版本变更时会[自动构建](releases.md#自动构建条件)。需要手动补打时选择 **Run workflow → master → Run workflow**。
+2. 选择打包成功的运行，核对分支、提交和版本，在 **Artifacts** 下载 `rider-core-temp-firmware-v004`。压缩包保留 14 天。解压后在该目录运行 `shasum -a 256 -c SHA256SUMS`，Linux 也可使用 `sha256sum -c SHA256SUMS`。三个文件都应显示 `OK`。
 3. App 升级只选择与板型匹配的 `.ufw`，保留原文件名。首次从 0.5.0 之前的分区迁移请先阅读[分区说明](#flash-分区)和[OTA 实机记录](#ota-实机记录)。
 
 [工作流](../.github/workflows/firmware-release.yml)先运行主机测试，校验杰理工具链后再交叉编译、离线打包。版本取自 [RIDER_CORE_TEMP_FIRMWARE_VERSION](../apps/rider_core_temp/include/rider_core_temp.h)，同时检查 ELF 内的版本、日志分区配置、RCSP 升级空间和 UFW 文件尾。工作流只读仓库，无需 Android 签名凭据，不烧录设备，也不创建 GitHub Release。

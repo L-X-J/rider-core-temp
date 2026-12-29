@@ -6,7 +6,7 @@ App 支持 Android 10 及以上的 ARM64 手机，包名为 `com.icxl.icxl_rtemp
 
 ## 下载安装
 
-登录 GitHub，在 **Actions → Android release APK** 选择 `master` 上成功的运行，核对提交后下载 **rider-core-temp-android-arm64-release**。解压包内包含可安装的 `*-release.apk` 和 `SHA256SUMS`。签名包保留 14 天。`android-unsigned-*` 是流程中间文件，不能直接安装。
+登录 GitHub，在 **Actions → Android release APK** 选择 `master` 上签名任务成功的运行，核对提交后下载 **rider-core-temp-android-arm64-release**。解压包内包含可安装的 `*-release.apk` 和 `SHA256SUMS`。签名包保留 14 天。`android-unsigned-*` 是流程中间文件，不能直接安装。
 
 **从旧测试包迁移时，先把需要的数据导出到应用外。** 旧调试签名和项目专用签名不同，无法直接覆盖安装。卸载会清除应用数据。后续同签名的新版本可正常更新。详见 [Android 应用签名](https://developer.android.com/studio/publish/app-signing)。
 
@@ -47,6 +47,6 @@ apksigner verify --verbose --print-certs *-release.apk
 | Secret | `ANDROID_KEYSTORE_PASSWORD` | 密钥库和私钥共用的密码 |
 | Variable | `ANDROID_SIGNING_CERT_SHA256` | 证书 SHA-256，64 位小写十六进制，无分隔符 |
 
-维护者在 **Actions → Android release APK → Run workflow** 选择 `master`。第一个作业执行构建和测试，不接触签名材料。第二个作业在新的 runner 上校验包名、版本、ABI 与对齐，使用 [apksigner](https://developer.android.com/tools/apksigner) 签名，再核对证书。缺少凭据或指纹不匹配会终止任务。工作流不会创建 GitHub Release。
+向 `master` 同时推送 App 构建输入和版本变更时会[自动构建](releases.md#自动构建条件)。手动补打时，在 **Actions → Android release APK → Run workflow** 选择 `master`。变更检查、构建和测试都不接触签名材料。签名作业在新的 runner 上校验包名、版本、ABI 与对齐，使用 [apksigner](https://developer.android.com/tools/apksigner) 签名，再核对证书。缺少凭据或指纹不匹配会终止任务。工作流不会创建 GitHub Release。
 
 请保护 `master` 的写入权限，审查工作流和签名脚本变更。Fork 进行独立分发时应使用自己的密钥并更新指纹说明。切勿提交签名文件、Base64 内容或密码。

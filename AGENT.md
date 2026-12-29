@@ -13,9 +13,13 @@ Rider CoreTemp 基于杰理 AC63 SDK。根级 Makefile 只编排 Rider 目标，
 - **Platform / CPU**：`cpu/<chip>`，负责芯片相关外设、音频、启动和链接脚本输入。
 - **Library / SDK**：`include_lib`，提供 SDK、驱动和协议栈的公开头文件及预编译库接口。
 - **Infrastructure / Tools**：根 `Makefile`、板级 `Makefile` 和 `tools`，负责构建、预处理、链接和下载。
-- **固件打包**　`firmware-release.yml` 手动运行 v004 的测试与离线构建。`scripts/build-firmware.sh` 和 `scripts/firmware.mk` 复用板级 Makefile，不执行 USB 下载目标。详见[构建说明](docs/build.md#固件)。
+- **固件打包**　`firmware-release.yml` 支持自动及手动运行 v004 的测试与离线构建。`scripts/build-firmware.sh` 和 `scripts/firmware.mk` 复用板级 Makefile，不执行 USB 下载目标。详见[构建说明](docs/build.md#固件)。
 - **IDE Integration**：根 `CMakeLists.txt` 和 `CMakePresets.json` 只建立 CLion 的代码模型，并调用现有 Makefile；不得承载固件业务逻辑。
 - **Android**　`mobile/` 包含 Flutter 配套 App 与原生 OTA 适配。`scripts/build-android.sh` 负责构建和测试，`scripts/sign-android.sh` 在独立的发布作业中签名。详见[签名说明](docs/android-signing.md)。
+
+## 发版入口
+
+向 `master` 推送同一产品的代码和版本变更时，[Android release APK](.github/workflows/android-release.yml) 和 [Firmware release](.github/workflows/firmware-release.yml) 各自判断是否构建。手动补打仍限 `master`。对外发布使用同一次成功运行中验证的产物，详见[发版说明](docs/releases.md)。
 
 ## 模块职责边界
 
