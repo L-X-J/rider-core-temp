@@ -1,157 +1,55 @@
+<div align="center">
 
-[tag download]:https://github.com/Jieli-Tech/fw-AC63_BT_SDK/tags
-[tag_badgen]:https://img.shields.io/github/v/tag/Jieli-Tech/fw-AC63_BT_SDK?style=plastic&logo=bluetooth&labelColor=ffffff&color=informational&label=Tag&logoColor=blue
+# Rider CoreTemp
 
-# fw-AC63_BT_SDK   [![tag][tag_badgen]][tag download]
+**夹在骑行胸带上的温度传感器，可同时连接码表和手机。**
 
-中文 | [EN](./README-en.md)
+[English](README-en.md) · [试用 Android App](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/ICXL-RTemp-1.1.0-arm64-release.apk) · [固件](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [3D 外壳](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE 协议](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md)
 
-AC63 系列通用蓝牙SDK 固件程序
+<img src="https://raw.githubusercontent.com/L-X-J/rider-core-temp/rider-freeze-20261209/apps/rider_core_temp/hardware/render/Product.png" width="65%" alt="Rider 胸带夹和贴肤探头渲染图"> <img src="https://raw.githubusercontent.com/L-X-J/rider-core-temp/rider-freeze-20261209/outputs/rider-companion-1.1.0/device-demo.png" width="20.7%" alt="Flutter 配套 App 模拟温度曲线">
 
-本仓库包含SDK release 版本代码，线下线上支持同步发布，并且引用了其他开源项目（如Zephyr RTOS）.
+<sub>左图为早期外壳渲染，右图为 App 1.1.0 的模拟数据。</sub>
 
-本工程提供的例子，需要结合对应命名规则的库文件(lib.a) 和对应的子仓库进行编译.
+</div>
 
-快速开始
-------------
+Rider 用 GT-M601 探头测量贴肤温度，由 AC6321A4 通过低功耗蓝牙发送读数。骑行时可以在兼容的码表上查看温度，也可以用手机看实时曲线、检查传感器状态、导出 CSV。
 
-欢迎使用杰理开源项目，在开始进入项目之前，请详细阅读SDK 介绍文档，
-从而获得对杰理系列芯片和SDK 的大概认识，并且可以通过快速开始介绍来进行开发.
+**皮温是实测值，核心温度是实验估值。** 固件 0.3.0 需要稳定贴肤和持续转发的心率，冷启动时累计 10 个完整的有效心率分钟后才会显示核心温度。心率过期后估值会消失。模型仍待人体参考验证，请勿用于医疗判断或热风险预警。
 
+## 先体验 App
 
-工具链
-------------
+- **没有硬件**　打开 [Android ARM64 测试包](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/ICXL-RTemp-1.1.0-arm64-release.apk)，点击 **Download raw file** 下载。核对 [SHA-256](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/SHA256SUMS) 后安装，在扫描页选择「体验模拟设备」。此包使用调试签名，适用于 Android 10 及以上。
+- **已有胸带**　开启蓝牙并授权扫描，连接 `ICXL-RTemp`。需要心率时，按 [DURA 接入说明](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入)核对码表是否在转发心率。
 
-关于如何获取`杰理工具链` 和 如何进行环境搭建，请阅读以下内容：
+## 选取配套文件
 
-* 编译工具 ：请安装杰理编译工具来搭建起编译环境, [下载链接](https://doc.zh-jieli.com/Tools/zh-cn/dev_tools/dev_env/index.html) 
+本页的穿戴版资料固定在 [`rider-freeze-20261209`](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209)，对应 [`dev` 的公开版本](https://github.com/L-X-J/rider-core-temp/tree/dev)。默认分支 `master` 保留[早期开发板固件](apps/rider_core_temp/README.md)，接线和穿戴版有差异。
 
-* USB 升级工具 : 在开发完成后，需要使用杰理烧写工具将对应的`hex`文件烧录到目标板，进行开发调试, 关于如何获取工具请进入申请 [链接](https://item.taobao.com/item.htm?spm=a1z10.1-c-s.w4004-22883854875.5.504d246bXKwyeH&id=620295020803) 并详细阅读对应的[文档](https://doc.zh-jieli.com/Tools/zh-cn/dev_tools/forced_upgrade/index.html)，以及相关下载脚本[配置](https://doc.zh-jieli.com/AC63/zh-cn/master/getting_started/project_download/INI_config.html)
+| 模块 | 文件与说明 |
+| --- | --- |
+| 固件 0.3.0 | [源码](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp) · [引脚表](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BOARD_PINOUT.md) · [ELF、FW、UFW 与构建记录](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-core-temp-0.3.0/BUILD.md) |
+| PCB v0.0.3-SL | [硬件版本与装配](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [设计文件归档](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/eda) |
+| 外壳 v0.0.3 | [打印包 STL](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3/Rider-v0.0.3-print.zip) · [整机 STEP](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3/RiderCompact.step) · [参数化源码](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3/RiderCompact.py) · [装配图集](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3/Rider-CoreTemp-v0.0.3-装配图集.pdf) |
+| Flutter App 1.1.0 | [Android 与 iOS 源码](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/flutter/icxl_rtemp_companion) · [操作说明](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/flutter/icxl_rtemp_companion/README.md) · [测试记录](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/BUILD.md) |
+| 协议与算法 | [GATT 与数据帧](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md) · [温度模型和验证边界](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/doc/ICXL-CoreTemp-Ride/单M601温度算法研究与验证.md) |
 
-介绍文档
-------------
+归档里也有 v0.0.2 的制造文件。制板前请按 PCB 版本核对 Gerber、物料和贴片坐标。打印前核实探头、天线与电池的装配空间。固件 0.3.0 已完成离线打包，尚未验证实机 OTA。
 
-* 芯片简介 : [SoC 数据手册扼要](https://doc.zh-jieli.com/vue/#/docs/ac63), [下载链接](./doc/datasheet)
+## 从源码运行
 
-* SDK 版本信息 : [SDK 历史版本](https://doc.zh-jieli.com/AC63/zh-cn/master/other/version/index.html)
+只体验 App 时可跳过 SDK 和大尺寸模型。安装 Flutter 3.38.5，连接 Android 手机或启动模拟器后执行以下命令。iOS 需要 macOS、Xcode 和 iOS 18 及以上的运行环境。
 
-* SDK 介绍文档 : [SDK 快速开始简介](https://doc.zh-jieli.com/AC63/zh-cn/master/index.html)
-
-* SDK 结构文档 : [SDK 模块结构](./doc/architure)
-
-编译工程
--------------
-请选择以下一个工程进行编译，下列目录包含了便于开发的工程文件：
-
-* 蓝牙应用 : [SPP_LE](./apps/spp_and_le), 适用领域：透传, 数传, 扫描设备, 广播设备, 信标, FindMy应用, 多机连接. Dongle(usb / bt). [文档链接](https://doc.zh-jieli.com/AC63/zh-cn/master/module_demo/spple/index.html)
-
-* 蓝牙应用 : [Rider CoreTemp](./apps/rider_core_temp)，AC632N 单 BLE 外设，用于 PB7 上的 M601 温度采集和 CORE 兼容协议广播。
-
-* 蓝牙应用 : [HID](./apps/hid), 适用领域：遥控器, 自拍器, 键盘, 鼠标, 吃鸡王座, 语音遥控器. [文档链接](https://doc.zh-jieli.com/AC63/zh-cn/master/module_demo/hid/index.html)
-
-* 蓝牙应用 : [Mesh](./apps/mesh), 适用领域：物联网节点, 天猫精灵接入, 自组网应用. [文档链接](https://doc.zh-jieli.com/AC63/zh-cn/master/module_demo/mesh/index.html)
-
-已发布版本详见 标签(Tags)。
-
-即将发布：
-
-* 蓝牙应用 ：`IoT (ipv6 / 6lowpan)`
-
-* 2.4G 应用 : `Vendor Wireless`
-
-SDK 同时支持Codeblock 和 Make 编译环境，请确保编译前已经搭建好编译环境，
-
-* Codeblock 编译 : 进入对应的工程目录并找到后缀为 `.cbp` 的文件, 双击打开便可进行编译.
-
-* Makefile 编译 : 双击`tools/make_prompt.bat`，输入 `make target`（具体`target`的名字，参考`Makefile`开头的注释）
-
-  `在编译下载代码前，请确保USB 升级工具正确连接并且进入编程模式`
-
-* 蓝牙OTA : [OTA](https://doc.zh-jieli.com/AC63/zh-cn/master/module_demo/ota/index.html) , 适用领域：单备份，双备份蓝牙升级
-
-## CLion 开发与代码索引
-
-### 模块职责
-
-当前工程由根级 Makefile 编排固件构建，`apps/spp_and_le` 提供 SPP/LE 应用入口与协议业务，`apps/common` 提供公共组件，`cpu/bd19` 提供 AC632N 的芯片适配，`include_lib` 提供 SDK 接口。根目录 `CMakeLists.txt` 仅用于让 CLion 建立代码索引，不替代固件 Makefile。
-
-### 目录结构
-
-```text
-apps/
-  spp_and_le/       SPP/LE 应用、配置、模块和示例
-  rider_core_temp/  Rider 核心温度 BLE 外设应用
-  common/           跨应用公共组件
-cpu/bd19/           AC632N 芯片与外设实现
-include_lib/        SDK、驱动和协议栈头文件
-tools/              构建后处理与下载工具
-Makefile            固件目标编排
-CMakeLists.txt      CLion 索引入口
-CMakePresets.json   CLion CMake 配置预设
-AGENT.md            架构约束真相源
+```sh
+git clone --depth 1 --branch rider-freeze-20261209 --filter=blob:none --sparse https://github.com/L-X-J/rider-core-temp.git
+cd rider-core-temp
+git sparse-checkout set flutter/icxl_rtemp_companion
+cd flutter/icxl_rtemp_companion
+flutter pub get --enforce-lockfile
+flutter run
 ```
 
-### 数据流与模块边界
+要查看完整工程，回到仓库根目录执行 `git sparse-checkout disable`。固件需要杰理 q32s 工具链，构建目标为 `ac632n_rider_core_temp`。先读[板级构建说明](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md#构建和验证)，确认目标板与下载器状态。
 
-源码由对应应用的 `app_main.c` 进入流程：SPP_LE 使用 `apps/spp_and_le`，Rider CoreTemp 使用 `apps/rider_core_temp`。应用通过 `apps/common` 调用 SDK 接口与 `cpu/bd19` 硬件能力；板级 Makefile 注入 AC632N 宏、头文件路径和源文件列表，随后完成编译、链接和下载。CMake 索引目标只读取同一目标的源码、宏和头文件路径，固件产物仍分别由 `make ac632n_spp_and_le` 或 `make ac632n_rider_core_temp` 生成。
+## 许可与来源
 
-### 在 CLion 中打开
-
-1. 关闭当前 Makefile Project，用 CLion 打开仓库根目录，不要单独打开 `apps/spp_and_le/app_main.c`。
-2. 在 CMake Profiles 中选择 `clion-ac632n-index`；如果当前窗口仍显示 Makefile Project，关闭项目后重新打开根目录，让 CLion 重新加载 `CMakePresets.json`。
-3. SPP_LE 索引目标名称为 `ac632n_spp_and_le_indexing`，Rider 索引目标名称为 `ac632n_rider_core_temp_indexing`；如果本地已有旧的 Makefile 工程元数据，只需删除 `.idea/misc.xml` 后重新打开项目，不要删除源码或构建产物。
-4. 如果本机安装了杰理工具链，将 `JL_EXTERNAL_INCLUDE_DIR` 指向 q32s 的 include 目录；Linux 默认探测 `/opt/jieli/q32s/include`，Windows 可使用 `C:/JL/pi32/q32s-include`。
-5. 代码索引完成后，函数跳转、头文件解析和宏展开按 AC632N bd19 配置工作；固件构建使用 CMake 目标 `firmware_ac632n_spp_and_le` 或根级 Makefile。
-
-### 扩展方式与禁止事项
-
-- 新增应用逻辑放入对应 `apps/<application>`，新增芯片逻辑放入对应 `cpu/<chip>`，并同步板级 Makefile。
-- 只有稳定且确实跨应用复用的能力才可放入 `apps/common`。
-- 禁止在 CMake 中复制链接脚本、库列表或固件业务逻辑。
-- 禁止混用不同芯片的 include 目录和配置宏，禁止循环依赖、上帝文件和万能 utils。
-- 详细架构边界与演进规则见 [AGENT.md](./AGENT.md)。
-
-### Rider CoreTemp 固件
-
-进入 `apps/rider_core_temp` 后，可使用 `make ac632n_rider_core_temp` 构建独立固件。应用只启用 BLE 外设角色，设备名固定为 `ICXL-RTemp`；PB7 由 `modules/temp/m601_1wire.c` 独占，BLE profile 和广播由 `modules/bt/core_temp_gatt.c` 提供，J12 LED/按键诊断由 `modules/diag/rider_board_diag.c` 提供。开发板 J12 需要跳线到 MCU GPIO，LED 可显示广播/连接和 M601 错误状态，IOKey2 可触发串口快照；具体脚位和日志格式见 [Rider CoreTemp 模块说明](./apps/rider_core_temp/README.md)。协议字段、温度帧和 Control Point 约束见 [CORE2 BLE 协议说明](./doc/ICXL-CoreTemp-Ride/CORE2_BLE_协议说明.md)。
-
-蓝牙官方认证
--------------
-
-经典蓝牙LMP / 低功耗蓝牙Link Layer 层和Host 协议栈均支持蓝牙5.0 、5.1和5.4版本实现
-
-* Core v5.0 [QDID 134104](https://launchstudio.bluetooth.com/ListingDetails/88799)
-
-* Core v5.1 [QDID 136145](https://launchstudio.bluetooth.com/ListingDetails/91371)
-
-* Core v5.4 [QDID 222830](https://launchstudio.bluetooth.com/ListingDetails/193923)
-
-
-硬件环境
--------------
-
-* 开发评估板 ：开发板申请入口[链接](https://shop321455197.taobao.com/?spm=a230r.7195193.1997079397.2.2a6d391d3n5udo)
-
-* 生产烧写工具 : 为量产和裸片烧写而设计, 申请入口 [链接](https://item.taobao.com/item.htm?spm=a1z10.1-c-s.w4004-22883854875.8.504d246bXKwyeH&id=620941819219) 并仔细阅读相关 [文档](https://doc.zh-jieli.com/Tools/zh-cn/mass_prod_tools/burner_1tuo2/index.html)
-
-* 无线测试盒 : 为空中升级/射频标定/快速产品测试而设计, 申请入口 [链接](https://item.taobao.com/item.htm?spm=a1z10.1-c-s.w4004-22883854875.10.504d246bXKwyeH&id=620942507511), 阅读[文档](https://doc.zh-jieli.com/Tools/zh-cn/mass_prod_tools/testbox_1tuo2/index.html) 获取更多详细信息.
-
-
-社区
---------------
-
-* 技术交流群，钉钉群
-
-  1群 : `31691148`（满）
-
-  2群 : `3375034077`（满）
-
-  3群 : `107855006323`
-
-* 常见问题集合[链接](./doc/FAQ)
-
-免责声明
-------------
-
-AC63_BT_SDK 支持AC63 系列芯片开发.
-AC63 系列芯片支持了通用蓝牙常见应用，可以作为开发，评估，样品，甚至量产使用，对应SDK 版本见tag 和 release
+固件基于杰理 AC63 Bluetooth SDK，保留原始版权和[许可证](LICENSE)。预编译库、工具链、移动端依赖和厂商模型的使用条件请分别核对。

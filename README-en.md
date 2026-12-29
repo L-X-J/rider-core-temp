@@ -1,112 +1,55 @@
+<div align="center">
 
-[tag download]:https://github.com/Jieli-Tech/fw-AC63_BT_SDK/tags
-[tag_badgen]:https://img.shields.io/github/v/tag/Jieli-Tech/fw-AC63_BT_SDK?style=plastic&logo=bluetooth&labelColor=ffffff&color=informational&label=Tag&logoColor=blue
+# Rider CoreTemp
 
-# fw-AC63_BT_SDK   [![tag][tag_badgen]][tag download]
+**A cycling temperature sensor that clips onto a chest strap and connects to a bike computer and a phone at the same time.**
 
-[中文](./README.md) | EN
+[简体中文](README.md) · [Android APK](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/ICXL-RTemp-1.1.0-arm64-release.apk) · [Firmware](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [Enclosure](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE protocol](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md)
 
-firmware for Generic bluetooth SDK（AC63 series）
+<img src="https://raw.githubusercontent.com/L-X-J/rider-core-temp/rider-freeze-20261209/apps/rider_core_temp/hardware/render/Product.png" width="65%" alt="Rider chest strap clip and skin probe"> <img src="https://raw.githubusercontent.com/L-X-J/rider-core-temp/rider-freeze-20261209/outputs/rider-companion-1.1.0/device-demo.png" width="20.7%" alt="Simulated readings in the Flutter companion app">
 
-This repository contains the Jieli source code additions to open
-source projects (Zephyr RTOS).
-It must be combined with lib.a and the repositories that use the same
-naming convention to build the provided samples and to use the additional
-subsystems and libraries.
+<sub>Early enclosure render and simulated readings in app 1.1.0.</sub>
 
-Getting Started
-------------
+</div>
 
-Welcome to JL open source! See the `Introduction to SDK` for a high-level overview,
-and the documentation's `Getting Started Guide` to start developing.
+A GT-M601 probe measures skin temperature. An AC6321A4 transmits readings over Bluetooth Low Energy. View temperatures on a compatible bike computer or use the phone app to inspect live charts, check the sensor and export a CSV file.
 
+**Core temperature is an experimental estimate.** Firmware 0.3.0 needs stable skin contact and ten complete minutes of valid heart rate data from a compatible bike computer before it publishes the first estimate. The estimate disappears when heart rate data expires. The model still needs validation against human reference measurements. Do not rely on it for medical decisions or heat alerts.
 
-Toolchain
-------------
+## Try the app
 
-How to get the `JL Toolchain` and setup the build enviroment,see below
+- **Without hardware** — Open the [Android ARM64 test APK](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/ICXL-RTemp-1.1.0-arm64-release.apk), choose **Download raw file**, verify the [SHA-256 digest](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/SHA256SUMS) and install it on Android 10 or later. Select **体验模拟设备** on the scan screen to try the demo. The APK uses a debug signature.
+- **With a sensor** — Allow Bluetooth scanning and connect to `ICXL-RTemp`. See the [DURA notes](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入) to check heart rate forwarding.
 
-* Complie Tool ：install the JL complie tool to setup the build enviroment, [download link](https://doc.zh-jieli.com/Tools/zh-cn/dev_tools/dev_env/index.html) 
+## Match the hardware and software
 
-* USB updater : program flash tool to download the `hex` file to the target board, please accquire the tool form the [link](https://item.taobao.com/item.htm?spm=a1z10.1-c-s.w4004-22883854875.5.504d246bXKwyeH&id=620295020803) and check the related configuration and [document](https://doc.zh-jieli.com/AC63/zh-cn/master/getting_started/project_download/INI_config.html)
+The wearable files below are pinned to [`rider-freeze-20261209`](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209), a public snapshot of [`dev`](https://github.com/L-X-J/rider-core-temp/tree/dev). The default branch `master` contains [earlier development board firmware](apps/rider_core_temp/README.md) with a different pinout.
 
+| Component | Files and guides |
+| --- | --- |
+| Firmware 0.3.0 | [Source](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp) · [Pinout](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BOARD_PINOUT.md) · [ELF, FW, UFW and build notes](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-core-temp-0.3.0/BUILD.md) |
+| PCB v0.0.3-SL | [Board revisions and assembly](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [Archived designs](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/eda) |
+| Enclosure v0.0.3 | [Print files](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3/Rider-v0.0.3-print.zip) · [STEP](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3/RiderCompact.step) · [Parametric source](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3/RiderCompact.py) · [Assembly drawings](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3/Rider-CoreTemp-v0.0.3-装配图集.pdf) |
+| Flutter app 1.1.0 | [Android and iOS source](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/flutter/icxl_rtemp_companion) · [User guide](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/flutter/icxl_rtemp_companion/README.md) · [Test notes](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/outputs/rider-companion-1.1.0/BUILD.md) |
+| Integration | [GATT and frame formats](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/docs/BLE_PROTOCOL.md) · [Estimation model and validation limits](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/doc/ICXL-CoreTemp-Ride/单M601温度算法研究与验证.md) |
 
-Documentation
-------------
+The archive also contains v0.0.2 fabrication files. Match the Gerbers, BOM and placement file to one PCB revision. Check sensor, antenna and battery clearances before printing. Firmware 0.3.0 was packaged offline. OTA has not been verified on a device.
 
-* Chipset brief : [SoC datasheet](https://doc.zh-jieli.com/vue/#/docs/ac63), [download link](./doc/datasheet)
+## Run from source
 
-* SDK Version: [SDK History](https://doc.zh-jieli.com/AC63/zh-cn/master/other/version/index.html)
+Install Flutter 3.38.5 and connect an Android phone or start an emulator. For iOS, use macOS, Xcode and an iOS 18 or later target. This checkout downloads only the app and top-level files.
 
-* SDK introduction : [SDK quick start guide](https://doc.zh-jieli.com/AC63/zh-cn/master/index.html)
+```sh
+git clone --depth 1 --branch rider-freeze-20261209 --filter=blob:none --sparse https://github.com/L-X-J/rider-core-temp.git
+cd rider-core-temp
+git sparse-checkout set flutter/icxl_rtemp_companion
+cd flutter/icxl_rtemp_companion
+flutter pub get --enforce-lockfile
+flutter run
+```
 
-* SDK architure : [SDK module architure ](./doc/architure)
+Run `git sparse-checkout disable` at the repository root for the full source tree. Firmware uses the Jieli q32s toolchain and the `ac632n_rider_core_temp` Make target. Review the [board build instructions](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/README.md#构建和验证) and check your target board and programmer before running it.
 
-Build
--------------
-Select a project to build. The following folders contains buildable projects:
+## License and credits
 
-* APP_Bluetooth : [SPP_LE](./apps/spp_and_le), usage: data transfer, centeral devices, boardcast devices, beacon, FindMy, multi-link, Dongle(usb / bt). [document](https://doc.zh-jieli.com/AC63/zh-cn/master/module_demo/spple/index.html)
-
-* APP_Bluetooth : [HID](./apps/hid), usage: remote control, keyboard, mouse, game box, Voice remote control. [document](https://doc.zh-jieli.com/AC63/zh-cn/master/module_demo/hid/index.html)
-
-* APP_Bluetooth : [Mesh](./apps/mesh), usage: Mesh nodes. [document](https://doc.zh-jieli.com/AC63/zh-cn/master/module_demo/mesh/index.html)
-
-See Tags for the released versions.
-
-Comming Soon：
-
-* APP_Bluetooth ：`IoT (ipv6 / 6lowpan)`
-
-* 2.4G_APP : `Vendor Wireless`
-
-SDK support Codeblock & Make to build to project,make sure you already setup the enviroment
-
-* Codeblock build : enter the project directory and find the `.cbp`,double click and build.
-
-* Makefile build : double click the `tools/make_prompt.bat` and excute `make target`(see `makfile`)
-
-  `before build the project make sure the USB updater is connect and enter the update mode correctly`
-
-* Bluetooth OTA : [OTA](https://doc.zh-jieli.com/AC63/zh-cn/master/module_demo/ota/index.html) , usage: Single/Double bank bluetooth update.
-
-Certification
--------------
-
-Bluetooth Classic LMP /LE Link Layer protocol stack implementing Bluetooth 5.0/5.1/5.4 specification
-
-* Core v5.0 [QDID 134104](https://launchstudio.bluetooth.com/ListingDetails/88799)
-
-* Core v5.1 [QDID 136145](https://launchstudio.bluetooth.com/ListingDetails/91371)
-
-* Core v5.4 [QDID 222830](https://launchstudio.bluetooth.com/ListingDetails/193923)
-
-
-Hardware
--------------
-
-* EV Board ：[link](https://shop321455197.taobao.com/?spm=a230r.7195193.1997079397.2.2a6d391d3n5udo)
-
-* Production Tool : massive prodution and program the SoC, please accquire the tool from the [link](https://item.taobao.com/item.htm?spm=a1z10.1-c-s.w4004-22883854875.8.504d246bXKwyeH&id=620941819219) and check the releated [doc](./doc/stuff/烧写器使用说明文档.pdf)
-
-* Wireless Tester : Over the air update/RF Calibration/Fast production test, please accuire the tool from the [link](https://item.taobao.com/item.htm?spm=a1z10.1-c-s.w4004-22883854875.10.504d246bXKwyeH&id=620942507511),check [doc](https://doc.zh-jieli.com/Tools/zh-cn/mass_prod_tools/testbox_1tuo2/index.html) for more infomation.
-
-
-Community
---------------
-
-* [Dingtalk Group] 
-  ID1: `31691148`(full)
-
-  ID2: `3375034077`(full)
-
-  ID3: `107855006323`
-
-* [Q&A](./doc/FAQ)
-
-Disclaimer
-------------
-
-AC630N_BT_SDK supports development with AC63 series devices.
-AC63 Series devices (which are pre-production) and Bluetooth Mesh protocols are supported for development in tag v0.5.0 for prototyping and evaluation.
-Support for production and deployment in end products is coming soon.
+The firmware builds on the Jieli AC63 Bluetooth SDK. See the original copyright notices and [license](LICENSE). Check the terms for prebuilt libraries, toolchains, mobile dependencies and vendor models separately.
