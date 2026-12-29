@@ -2,7 +2,7 @@
 
 ## 模块职责
 
-`apps/rider_core_temp` 是 AC632N（bd19）上的独立 BLE 外设应用。它只负责 Rider CoreTemp 产品的应用编排、CORE 兼容 GATT 协议、M601 温度传感器适配和产品级板卡配置；不复用 `apps/spp_and_le` 的产品源文件，也不把产品协议放入 `apps/common` 或 `cpu/bd19`。
+`apps/rider_core_temp` 是 AC632N（bd19）上的独立 BLE 外设应用。它只负责 Rider CoreTemp 产品的应用编排、CORE 兼容 GATT 协议、M601 温度传感器适配和产品级板卡配置；产品协议不得放入 `apps/common` 或 `cpu/bd19`。
 
 设备名固定为 `ICXL-RTemp`，只启用 BLE 外设角色：经典蓝牙、SPP、BLE Client、USB、音频、充电和演示按键逻辑均关闭。为兼容 DURA/COROS 的扫描后连接流程，主广播包含 Flags、Core 128-bit Service UUID 和有效时的 Manufacturer Data；主动扫描响应包含 `0x1809` 与完整设备名。连接阶段必须按 GATT UUID 发现服务，不依赖广播名称或服务序号。CORE 的公开 GATT 特征安全权限为 None；Security Manager 只被动响应 Central 发起的无输入/无输出 Just Works，不主动发起配对、不要求 PIN 或人工确认。
 
@@ -147,7 +147,7 @@ CLion 代码索引目标为 `ac632n_rider_core_temp_indexing`，固件链接仍�
 
 禁止：
 
-- 引入 `apps/spp_and_le` 的产品实现来“借用” BLE 生命周期或协议逻辑。
+- 引入其他应用的产品实现来复用 BLE 生命周期或协议逻辑。
 - 在 `apps/common`、`cpu/bd19` 或 CMake 中实现 Rider 业务规则。
 - 用未验证的温度值伪造质量、电量或医疗结论。
 - 在没有 M601 正式 CRC 资料和真实硬件测试的情况下删除校验或宣称时序可靠。

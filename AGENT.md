@@ -6,9 +6,9 @@ Codex 在任何代码生成前必须读取 AGENT.md 并严格遵守其中的架�
 
 ## 系统分层结构
 
-本项目是杰理 AC63 系列嵌入式 SDK，固件构建由根级 Makefile 编排，各应用通过板级 Makefile 选择芯片、宏定义、头文件和源文件。
+Rider CoreTemp 基于杰理 AC63 SDK。根级 Makefile 只编排 Rider 目标，板级 Makefile 选择芯片、宏定义、头文件和源文件。
 
-- **Interface / Application**：`apps/spp_and_le`、`apps/rider_core_temp`、`apps/hid`、`apps/mesh`，负责应用入口、协议业务、用户配置和产品级诊断。
+- **Interface / Application**：`apps/rider_core_temp`，负责应用入口、协议业务、用户配置和产品级诊断。
 - **Component / Common**：`apps/common`，负责跨应用复用的设备、升级、音频和第三方协议组件。
 - **Platform / CPU**：`cpu/<chip>`，负责芯片相关外设、音频、启动和链接脚本输入。
 - **Library / SDK**：`include_lib`，提供 SDK、驱动和协议栈的公开头文件及预编译库接口。
