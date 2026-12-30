@@ -1,0 +1,3 @@
+build123d==0.10.0
+# Newer releases need an OCP API outside the build123d 0.10 dependency range.
+ocp_gordon==0.1.17

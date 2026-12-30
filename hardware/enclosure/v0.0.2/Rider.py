@@ -252,7 +252,7 @@ if __name__ == '__main__':
         export_stl(part, out/(name+'.stl'), tolerance=.025, angular_tolerance=.12)
         export_step(part, out/(name+'.step'))
 
-    with ZipFile(ROOT.parent/'Rider-JLC3DP-STL.zip', 'w', ZIP_DEFLATED) as archive:
+    with ZipFile(ROOT/'Rider-JLC3DP-STL.zip', 'w', ZIP_DEFLATED) as archive:
         for name in PRINT_PARTS:
             archive.write(out/(name+'.stl'), f'MJF-PA12/{name}.stl')
 

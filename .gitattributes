@@ -1,0 +1,23 @@
+# Keep Windows SDK scripts intact while allowing Linux CI to run shell scripts.
+*.sh text eol=lf
+*.mk text eol=lf
+.github/workflows/*.yml text eol=lf
+
+# Preserve manufacturing exports and third-party notices byte for byte.
+hardware/**/*.csv -text whitespace=cr-at-eol
+hardware/**/*.GTP binary
+hardware/**/*.txt -text
+mobile/android/app/libs/LICENSE-Jieli.txt -text whitespace=-blank-at-eol
+*.pdf binary
+*.step binary
+*.stl binary
+*.dxf binary
+*.blend binary
+*.aar binary
+*.ufw binary
+*.fw binary
+*.apk binary
+apps/common/** linguist-vendored
+include_lib/** linguist-vendored
+cpu/** linguist-vendored
+outputs/** linguist-generated

@@ -9,7 +9,7 @@ from build123d import (Color, Compound, Edge, Face, Plane, Pos, RectangleRounded
                        Rot, Wire, export_stl, extrude, import_step, loft)
 
 ROOT = Path(__file__).resolve().parent
-spec = spec_from_file_location("rider_mechanics", ROOT.parent / "Rider.py")
+spec = spec_from_file_location("rider_mechanics", ROOT.parent / "v0.0.2" / "Rider.py")
 legacy = module_from_spec(spec)
 spec.loader.exec_module(legacy)
 block, pin, round_box = legacy.block, legacy.pin, legacy.round_box
