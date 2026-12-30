@@ -1,17 +1,23 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icxl_rtemp_companion/ble/ble_controller.dart';
 import 'package:icxl_rtemp_companion/models/device_status.dart';
+import 'package:icxl_rtemp_companion/ota/compatibility.dart';
 import 'package:icxl_rtemp_companion/ota/firmware.dart';
 import 'package:icxl_rtemp_companion/ota/firmware_import.dart';
 import 'package:icxl_rtemp_companion/ota/ota_updater.dart';
 import 'package:icxl_rtemp_companion/ui/ota_page.dart';
+import 'package:icxl_rtemp_companion/updates/firmware_updates.dart';
+import 'package:icxl_rtemp_companion/updates/github_http.dart';
+
+import 'release_fixture.dart';
 
 const _target = (session: 1, deviceId: '11:22:33:44:55:66');
-const _name = 'rider-core-temp-v004-0.5.0.ufw';
+const _name = 'rider-core-temp-v004-0.7.0.ufw';
 Uint8List _bytes() => Uint8List(512)..setAll(496, 'JLUFW'.codeUnits);
 
 class _Source implements FirmwareSource {
@@ -27,8 +33,15 @@ class _Link extends BleController {
   DeviceStatus status = const DeviceStatus(
     connection: ConnectionStateUi.connected,
     batteryPercent: 75,
-    firmwareVersion: '0.4.0',
+    firmwareVersion: '0.6.0',
   );
+
+  @override
+  String? updateIdentity = FirmwarePolicy.identity;
+  void dropLink() {
+    otaTarget = null;
+    notifyListeners();
+  }
 
   final result = Completer<String?>();
   int starts = 0;
@@ -48,6 +61,68 @@ class _Link extends BleController {
 }
 
 void main() {
+  testWidgets(
+    'legacy local or imported packages cannot jump across the log layout',
+    (tester) async {
+      final link = _Link()..updateIdentity = null;
+      link.status = link.status.copyWith(firmwareVersion: '0.4.9');
+      addTearDown(link.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OtaPage(
+            controller: link,
+            target: _target,
+            initialPackage: FirmwarePackage.fromBytes(
+              'rider-core-temp-v004-0.5.1.ufw',
+              _bytes(),
+            ),
+          ),
+        ),
+      );
+      expect(find.textContaining('有线方式迁移'), findsOneWidget);
+      await tester.tap(find.text('开始升级'));
+      await tester.pumpAndSettle();
+      expect(find.text('确认升级'), findsNothing);
+      expect(link.starts, 0);
+    },
+  );
+
+  testWidgets(
+    'online source only opens review and never starts the SDK on download',
+    (tester) async {
+      final link = _Link();
+      final feed = Feed()..add('firmware-v004-0.7.0');
+      final updates = FirmwareUpdates(link, feed.repo);
+      addTearDown(link.dispose);
+      addTearDown(updates.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OtaPage(controller: link, target: _target, updates: updates),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('下载并核对固件'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('下载并核对固件'));
+      await tester.pumpAndSettle();
+      expect(link.starts, 0);
+      expect(find.text('已校验在线固件'), findsOneWidget);
+      await tester.tap(find.text('开始升级'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('单备份升级中断'), findsOneWidget);
+      await tester.tap(find.text('确认升级'));
+      await tester.pumpAndSettle();
+      expect(link.starts, 1);
+      expect(link.reviewed!.onlineMinimum, '0.5.0');
+      link.otaTarget = null;
+      link.result.complete(null);
+      await tester.pumpAndSettle();
+      expect(find.text('固件版本待核对'), findsOneWidget);
+      expect(find.text('升级完成'), findsNothing);
+    },
+  );
+
   test(
     'reject wrong file, missing trailer and oversize, freeze reviewed bytes',
     () {
@@ -67,7 +142,71 @@ void main() {
       bytes[0] = 1;
       expect(file.bytes.first, 0);
       expect(() => file.bytes[0] = 1, throwsUnsupportedError);
-      expect(file.versionHint, '0.5.0');
+      expect(file.versionHint, '0.7.0');
+    },
+  );
+
+  testWidgets('firmware arriving after disconnect cannot enter review', (
+    tester,
+  ) async {
+    final link = _Link();
+    final feed = Feed()..add('firmware-v004-0.7.0');
+    final updates = FirmwareUpdates(link, feed.repo);
+    addTearDown(link.dispose);
+    addTearDown(updates.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OtaPage(controller: link, target: _target, updates: updates),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    final delayed = Completer<Reply>();
+    feed.override = (_, _) => delayed.future;
+    await tester.ensureVisible(find.text('下载并核对固件'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下载并核对固件'));
+    await tester.pump();
+    expect(find.text('取消下载'), findsOneWidget);
+    link.dropLink();
+    delayed.complete(reply(_bytes()));
+    await tester.pumpAndSettle();
+    expect(find.text('已校验在线固件'), findsNothing);
+    expect(find.text('开始升级'), findsNothing);
+    expect(link.starts, 0);
+  });
+
+  testWidgets(
+    'offline check leaves local review, confirmation and readback available',
+    (tester) async {
+      final link = _Link();
+      final feed = Feed()
+        ..override = (_, _) async => throw const SocketException('offline');
+      final updates = FirmwareUpdates(link, feed.repo);
+      addTearDown(link.dispose);
+      addTearDown(updates.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OtaPage(
+            controller: link,
+            target: _target,
+            updates: updates,
+            source: _Source(),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(updates.message, contains('网络'));
+      for (final text in ['选择本地文件', '开始升级', '确认升级']) {
+        await tester.tap(find.text(text));
+        await tester.pumpAndSettle();
+      }
+      expect(link.starts, 1);
+      expect(link.reviewed!.onlineMinimum, isNull);
+      link.result.complete('0.7.0');
+      await tester.pumpAndSettle();
+      expect(find.text('升级完成'), findsOneWidget);
     },
   );
 
@@ -120,10 +259,10 @@ void main() {
       expect(link.starts, 1);
       expect(link.reviewed, same(file));
       expect(find.textContaining('请重启设备'), findsNothing);
-      link.result.complete('0.5.0');
+      link.result.complete('0.7.0');
       await tester.pumpAndSettle();
       expect(find.text('升级完成'), findsOneWidget);
-      expect(find.textContaining('请重启设备'), findsOneWidget);
+      expect(find.textContaining('已重新连接'), findsOneWidget);
     },
   );
 

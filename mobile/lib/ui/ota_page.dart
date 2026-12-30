@@ -7,6 +7,10 @@ import 'package:icxl_rtemp_companion/ota/ota_updater.dart';
 import 'package:icxl_rtemp_companion/theme/app_theme.dart';
 import 'package:icxl_rtemp_companion/ui/device_battery.dart';
 import 'package:icxl_rtemp_companion/ui/rider_header.dart';
+import 'package:icxl_rtemp_companion/updates/firmware_updates.dart';
+import 'package:icxl_rtemp_companion/updates/github_http.dart';
+import 'package:icxl_rtemp_companion/updates/github_releases.dart';
+import 'package:icxl_rtemp_companion/updates/release.dart';
 
 class OtaPage extends StatefulWidget {
   const OtaPage({
@@ -15,6 +19,7 @@ class OtaPage extends StatefulWidget {
     required this.target,
     this.source = const LocalFirmwareSource(),
     this.initialPackage,
+    this.updates,
     this.pending,
   });
 
@@ -22,6 +27,7 @@ class OtaPage extends StatefulWidget {
   final OtaTarget target;
   final FirmwareSource source;
   final FirmwarePackage? initialPackage;
+  final FirmwareUpdates? updates;
   final FirmwareInbox? pending;
 
   @override
@@ -32,6 +38,8 @@ class _OtaPageState extends State<OtaPage> {
   FirmwarePackage? _package;
   DeviceStatus? _before;
   bool _picking = false;
+  Download? _download;
+  double _received = 0;
   bool _confirming = false;
   String? _error;
   OtaPhase? _phase;
@@ -49,6 +57,7 @@ class _OtaPageState extends State<OtaPage> {
 
   @override
   void dispose() {
+    _download?.cancel();
     widget.pending?.removeListener(_import);
     super.dispose();
   }
@@ -88,6 +97,119 @@ class _OtaPageState extends State<OtaPage> {
     }
   }
 
+  Future<void> _online(FirmwareUpdates updates, Release release) async {
+    final controller = widget.controller;
+    if (_picking ||
+        _running ||
+        _confirming ||
+        controller.otaBlockReason(widget.target) != null ||
+        release.firmwareBlock(
+              controller.status.firmwareVersion,
+              controller.updateIdentity,
+            ) !=
+            null) {
+      return;
+    }
+    final task = Download((fraction) {
+      if (mounted) setState(() => _received = fraction);
+    });
+    void cancelOnDisconnect() {
+      if (controller.otaTarget != widget.target) task.cancel();
+    }
+
+    controller.addListener(cancelOnDisconnect);
+    setState(() {
+      _picking = true;
+      _download = task;
+      _received = 0;
+      _error = null;
+    });
+    try {
+      final file = await OnlineFirmwareSource(
+        updates.releases.http,
+        release,
+        task,
+      ).select();
+      if (!mounted) return;
+      final reason = controller.packageBlockReason(widget.target, file);
+      if (reason != null) throw OtaException(reason);
+      _package = file;
+    } catch (e) {
+      _error = switch (e) {
+        UpdateError() => e.message,
+        OtaException() => e.message,
+        _ => '下载失败，请检查网络后重试。',
+      };
+    } finally {
+      controller.removeListener(cancelOnDisconnect);
+      if (mounted) {
+        setState(() {
+          _download = null;
+          _picking = false;
+        });
+      }
+    }
+  }
+
+  Widget _offer(FirmwareUpdates updates) {
+    final release = updates.latest;
+    final blocked = updates.blocked;
+    final task = _download;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('在线更新', style: AppTokens.section),
+        const SizedBox(height: 8),
+        if (blocked != null)
+          Text(blocked)
+        else if (task != null) ...[
+          Text(
+            '正在下载固件  ${(_received * 100).floor()}%',
+            style: AppTokens.status,
+          ),
+          const SizedBox(height: 10),
+          LinearProgressIndicator(value: _received),
+          TextButton(onPressed: task.cancel, child: const Text('取消下载')),
+        ] else ...[
+          if (release != null) ...[
+            Text(
+              '${widget.controller.status.firmwareVersion} → ${release.tag.version}',
+              style: AppTokens.target,
+            ),
+            Text(
+              'v004 · ${release.sizeLabel} · GitHub Releases',
+              style: AppTokens.note,
+            ),
+            const SizedBox(height: 12),
+            Text(release.notes),
+            const SizedBox(height: 12),
+            const Text('单备份升级中断可能需要有线恢复。请先导出记录，保证供电并断开码表。'),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed:
+                  _picking ||
+                      widget.controller.otaBlockReason(widget.target) != null
+                  ? null
+                  : () => _online(updates, release),
+              icon: const Icon(Icons.download_rounded),
+              label: Text(_error == null ? '下载并核对固件' : '重新下载'),
+            ),
+          ],
+          if (updates.message case final String text) Text(text),
+          TextButton(
+            onPressed: _picking || updates.checking
+                ? null
+                : () => updates.check(manual: true),
+            child: Text(updates.checking ? '正在检查更新…' : '检查固件更新'),
+          ),
+        ],
+        const SizedBox(height: 16),
+        const Divider(color: AppTokens.ruleLive),
+        const SizedBox(height: 18),
+      ],
+    );
+  }
+
   Future<void> _confirm() async {
     final file = _package;
     if (file == null || _running || _picking || _confirming) return;
@@ -119,7 +241,7 @@ class _OtaPageState extends State<OtaPage> {
     if (!mounted ||
         proceed != true ||
         _running ||
-        controller.otaBlockReason(widget.target) != null) {
+        controller.packageBlockReason(widget.target, file) != null) {
       return;
     }
     setState(() {
@@ -190,7 +312,10 @@ class _OtaPageState extends State<OtaPage> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: AppTokens.maxWidth),
               child: ListenableBuilder(
-                listenable: widget.controller,
+                listenable: Listenable.merge([
+                  widget.controller,
+                  widget.updates,
+                ]),
                 builder: (context, _) {
                   final status = _before ?? widget.controller.status;
                   final version = status.firmwareVersion ?? '未读取';
@@ -262,25 +387,62 @@ class _OtaPageState extends State<OtaPage> {
   List<Widget> _selection(BuildContext context, DeviceStatus status) {
     final theme = Theme.of(context);
     final file = _package;
-    final blocked = widget.controller.otaBlockReason(widget.target);
+    final blocked = file == null
+        ? widget.controller.otaBlockReason(widget.target)
+        : widget.controller.packageBlockReason(widget.target, file);
     final sameDevice = widget.controller.otaTarget == widget.target;
     return [
-      Text('本地升级包', style: theme.textTheme.titleMedium),
-      const SizedBox(height: 8),
-      if (file == null)
-        const Text('从手机文件中选择与这块 Rider 板匹配的 .ufw 文件。')
-      else ...[
+      if (blocked != null) ...[
+        Text(blocked, style: AppTokens.status),
+        const SizedBox(height: 12),
+      ],
+      if (_error != null) ...[
+        Text(_error!, style: AppTokens.status),
+        const SizedBox(height: 12),
+      ],
+      if (file == null && widget.updates != null && sameDevice)
+        _offer(widget.updates!),
+      if (file == null && (widget.updates?.latest == null || !sameDevice)) ...[
+        Text('本地升级包', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        const Text('从手机文件中选择与这块 Rider 板匹配的 .ufw 文件。'),
+      ],
+      if (file != null) ...[
+        Text(
+          file.onlineMinimum == null ? '本地升级包' : '已校验在线固件',
+          style: theme.textTheme.titleMedium,
+        ),
+        if (file.versionHint case final String version)
+          Text(
+            '${status.firmwareVersion ?? '未读取'} → $version',
+            style: AppTokens.target,
+          ),
+        const SizedBox(height: 8),
         Text(file.name, style: AppTokens.status),
         Text('${file.bytes.length} 字节', style: AppTokens.note),
         const SizedBox(height: 12),
-        Text('SHA-256 · 请与发布方提供的值核对', style: AppTokens.note),
+        Text(
+          file.onlineMinimum == null
+              ? 'SHA-256 · 请与发布方提供的值核对'
+              : '文件大小和 SHA-256 与发布清单一致',
+          style: AppTokens.note,
+        ),
         SelectableText(
           file.sha256Hex,
           style: AppTokens.note.copyWith(fontFamily: 'monospace'),
         ),
       ],
-      if (_error != null) Text(_error!, style: AppTokens.status),
       const SizedBox(height: 12),
+      if (file != null && widget.updates != null)
+        TextButton(
+          onPressed: _picking
+              ? null
+              : () => setState(() {
+                  _package = null;
+                  _error = null;
+                }),
+          child: const Text('返回在线更新'),
+        ),
       if (file != null)
         TextButton.icon(
           onPressed: _picking || !sameDevice ? null : _select,
@@ -293,18 +455,9 @@ class _OtaPageState extends State<OtaPage> {
         const SizedBox(height: 8),
         const Text('v004 固件仅适用于装有 L2、C13 的 DC/DC 片内充电板。'),
       ],
-      if (file?.versionHint == '0.5.0' &&
-          !widget.controller.supportsHistory) ...[
-        const SizedBox(height: 8),
-        const Text('0.5.0 调整了 Flash 分区，旧版首次迁移建议使用有线烧录。'),
-      ],
       if (status.firmwareVersion == '0.3.1-rc.1') ...[
         const SizedBox(height: 8),
         const Text('此版本曾在 0xE1 查询时超时。若再次出现，请检查设备端升级支持。'),
-      ],
-      if (blocked != null) ...[
-        const SizedBox(height: 8),
-        Text(blocked, style: AppTokens.status),
       ],
     ];
   }
@@ -322,19 +475,29 @@ class _OtaPageState extends State<OtaPage> {
       );
     }
     if (_package == null) {
+      if (widget.updates?.latest != null &&
+          widget.controller.otaTarget == widget.target) {
+        return TextButton.icon(
+          onPressed: _picking ? null : _select,
+          icon: const Icon(Icons.folder_open_rounded),
+          label: const Text('选择本地文件'),
+        );
+      }
       return FilledButton.icon(
         style: style,
         onPressed: _picking || widget.controller.otaTarget != widget.target
             ? null
             : _select,
         icon: const Icon(Icons.folder_open_rounded),
-        label: Text(_picking ? '读取中…' : '选择本地文件'),
+        label: Text(_picking && _download == null ? '读取中…' : '选择本地文件'),
       );
     }
     return FilledButton.icon(
       style: style,
       onPressed:
-          !_picking && widget.controller.otaBlockReason(widget.target) == null
+          !_picking &&
+              widget.controller.packageBlockReason(widget.target, _package!) ==
+                  null
           ? _confirm
           : null,
       icon: const Icon(Icons.system_update_alt_rounded),
@@ -349,7 +512,9 @@ class _OtaPageState extends State<OtaPage> {
       OtaPhase.checking => '正在检查升级包',
       OtaPhase.reconnecting => '正在重连升级设备',
       OtaPhase.writing => '正在传输固件',
-      OtaPhase.verifying => '正在重连并读取固件版本',
+      OtaPhase.restarting => '正在等待设备重启',
+      OtaPhase.restoring => '正在重新连接原设备',
+      OtaPhase.verifying => '正在读取并核对固件版本',
     };
     final percent = _fraction == null ? null : '${(_fraction! * 100).floor()}%';
     return [
@@ -374,7 +539,8 @@ class _OtaPageState extends State<OtaPage> {
     final verified =
         _revision != null &&
         _revision != previous &&
-        (expected == null ? previous != null : _revision == expected);
+        expected != null &&
+        _revision == expected;
     final theme = Theme.of(context);
     return [
       Text(
@@ -390,8 +556,8 @@ class _OtaPageState extends State<OtaPage> {
         ),
       ),
       const SizedBox(height: 10),
-      if (_error == null) ...[
-        const Text('请重启设备，再连接核对版本。', style: AppTokens.status),
+      if (verified) ...[
+        const Text('已重新连接，设备版本与目标一致。', style: AppTokens.status),
         const SizedBox(height: 12),
       ],
       Text(_package!.name),
@@ -399,7 +565,7 @@ class _OtaPageState extends State<OtaPage> {
       if (_error != null)
         Text('$_error\n请保持设备供电，重新连接后核对版本。如无法正常启动，请使用同板型的有线恢复镜像。')
       else if (_revision == null)
-        const Text('升级服务已返回完成，但未读到设备版本。')
+        const Text('未能重新连接或读取版本。请保持供电，连接原设备核对版本。')
       else
         Text('设备报告的固件版本为 $_revision。${verified ? '' : '请核对升级包和设备版本。'}'),
     ];

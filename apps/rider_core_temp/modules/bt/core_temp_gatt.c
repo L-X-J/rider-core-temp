@@ -8,6 +8,7 @@
 #include "le_common.h"
 #include "btstack/le/att.h"
 #include "rider_history.h"
+#include "rider_log.h"
 #include "rider_power_key.h"
 #if RCSP_BTMATE_EN
 #include "rcsp_bluetooth.h"
@@ -632,6 +633,25 @@ static uint16_t rider_att_read_callback(hci_con_handle_t connection_handle,
         return rider_copy_value((const u8 *)RIDER_CORE_TEMP_MODEL,
                                 strlen(RIDER_CORE_TEMP_MODEL), offset,
                                 buffer, buffer_size);
+    case RIDER_ATT_UPDATE_ID_VALUE_HANDLE: {
+        const char *identity = "RCT1:legacy";
+#if RIDER_BOARD_V004 && TCFG_CHARGE_ENABLE
+#if defined(RIDER_FACTORY_V004) && RIDER_FACTORY_V004
+        /* Commissioning is complete only after the normal image boots. */
+        identity = rider_v004_registered() ? "RCT1:factory" : "RCT1:unverified";
+#else
+        uint32_t first;
+        uint16_t count;
+        /* Mount validates capacity, location and size. Never infer layout
+         * from a version or the presence of the history characteristic. */
+        identity = !rider_v004_registered() ? "RCT1:unverified" :
+                   !rider_log_snapshot(&first, &count) ? "RCT1:layout" :
+                   "RCT1:v004:rlog64-v1";
+#endif
+#endif
+        return rider_copy_value((const u8 *)identity, strlen(identity), offset,
+                                buffer, buffer_size);
+    }
     case RIDER_ATT_FIRMWARE_VALUE_HANDLE:
         return rider_copy_value((const u8 *)RIDER_CORE_TEMP_FIRMWARE_VERSION,
                                 strlen(RIDER_CORE_TEMP_FIRMWARE_VERSION), offset,

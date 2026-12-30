@@ -2,9 +2,9 @@
 
 > 本文是 Rider CoreTemp 单 M601 温度链路的长期算法记录和维护入口。代码、参数、数据集、验证报告或论文证据发生变化时，先更新本文，再修改发布策略。
 
-## 当前固件 0.5.1 与 Core V2
+## 当前固件 0.6.0 与 Core V2
 
-当前 Firmware Revision 为 `0.5.1`。本版接入 GitHub Actions 离线打包，采样、预热和算法参数保持不变。0.5.0 引入的[设备循环日志](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#设备循环日志)每 5 秒取可信皮温和已发布核心估值，重复的分钟估值不代表新的模型更新。
+当前 Firmware Revision 为 `0.6.0`。本版加入[升级兼容性核验](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#升级兼容性)，采样、预热和算法参数保持不变。0.5.0 引入的[设备循环日志](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#设备循环日志)每 5 秒取可信皮温和已发布核心估值，重复的分钟估值不代表新的模型更新。
 
 0.4.0 调整片内充电板的 BLE 发射档位和指示灯，在 [v2 调试帧](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#充电状态) 偏移 36 的高四位增加充电状态。该状态不参与佩戴判定、温度估算和发布。模型版本仍为 2，采样周期、心率有效期和预热条件沿用 0.3.0。
 

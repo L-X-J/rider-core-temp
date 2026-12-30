@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
@@ -7,13 +8,23 @@ import 'package:icxl_rtemp_companion/models/device_status.dart';
 import 'package:icxl_rtemp_companion/ota/firmware.dart';
 import 'package:icxl_rtemp_companion/ota/firmware_import.dart';
 import 'package:icxl_rtemp_companion/theme/app_theme.dart';
+import 'package:icxl_rtemp_companion/ui/app_update_page.dart';
+import 'package:icxl_rtemp_companion/updates/app_updates.dart';
+import 'package:icxl_rtemp_companion/updates/android_installer.dart';
+import 'package:icxl_rtemp_companion/updates/github_releases.dart';
 import 'package:icxl_rtemp_companion/ui/device_page.dart';
 import 'package:icxl_rtemp_companion/ui/rider_header.dart';
 import 'package:icxl_rtemp_companion/ui/scan_signal.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 class ScanPage extends StatefulWidget {
-  const ScanPage({super.key, required this.controller, this.firmwareFiles});
+  const ScanPage({
+    super.key,
+    required this.controller,
+    this.firmwareFiles,
+    this.updates,
+  });
+  final AppUpdates? updates;
   final Stream<FirmwarePackage>? firmwareFiles;
   final BleController controller;
 
@@ -24,6 +35,12 @@ class ScanPage extends StatefulWidget {
 class _ScanPageState extends State<ScanPage> {
   BleController get c => widget.controller;
   final _pending = FirmwareInbox();
+  late final AppUpdates? _updates =
+      widget.updates ??
+      (Platform.isAndroid
+          ? AppUpdates(GitHubReleases.shared, AndroidInstaller())
+          : null);
+  AppLifecycleListener? _lifecycle;
   StreamSubscription<FirmwarePackage>? _files;
   String? _connectingId;
   String? _notice;
@@ -40,6 +57,12 @@ class _ScanPageState extends State<ScanPage> {
       _pending.receive,
       onError: _pending.reject,
     );
+    if (!const bool.fromEnvironment('RIDER_DEMO')) {
+      _lifecycle = AppLifecycleListener(onResume: () => _updates?.reconcile());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _updates?.check();
+      });
+    }
     if (const bool.fromEnvironment('RIDER_DEMO')) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _demo();
@@ -53,6 +76,8 @@ class _ScanPageState extends State<ScanPage> {
 
   @override
   void dispose() {
+    _lifecycle?.dispose();
+    if (widget.updates == null) _updates?.dispose();
     _files?.cancel();
     _pending.dispose();
     c.removeListener(_refresh);
@@ -195,9 +220,45 @@ class _ScanPageState extends State<ScanPage> {
                       vertical: AppTokens.gap,
                     ),
                     children: [
-                      const Padding(
+                      Padding(
                         padding: AppTokens.inset,
-                        child: Text('连接设备', style: AppTokens.headline),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text('连接设备', style: AppTokens.headline),
+                              ),
+                            ),
+                            if (_updates case final AppUpdates updates)
+                              ListenableBuilder(
+                                listenable: updates,
+                                builder: (context, _) => TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () {
+                                          if (!updates.busy &&
+                                              updates.step != AppStep.ready &&
+                                              updates.latest == null) {
+                                            updates.check(manual: true);
+                                          }
+                                          Navigator.push<void>(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => AppUpdatePage(
+                                                updates: updates,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                  child: Text(
+                                    updates.notify ? '有新版本' : 'App 更新',
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 8),
                       const Padding(

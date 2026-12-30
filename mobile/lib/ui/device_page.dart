@@ -7,6 +7,8 @@ import 'package:icxl_rtemp_companion/ota/firmware_import.dart';
 import 'package:icxl_rtemp_companion/theme/app_theme.dart';
 import 'package:icxl_rtemp_companion/ui/device_battery.dart';
 import 'package:icxl_rtemp_companion/ui/ota_page.dart';
+import 'package:icxl_rtemp_companion/updates/firmware_updates.dart';
+import 'package:icxl_rtemp_companion/updates/github_releases.dart';
 import 'package:icxl_rtemp_companion/ui/temperature_dial.dart';
 import 'package:icxl_rtemp_companion/ui/status_panel.dart';
 import 'package:icxl_rtemp_companion/ui/temp_chart.dart';
@@ -25,6 +27,7 @@ class DevicePage extends StatefulWidget {
 
 class _DevicePageState extends State<DevicePage> {
   final _exporter = CsvExporter();
+  late final FirmwareUpdates _updates;
   bool _exporting = false;
   bool _leaving = false;
   String? _historyMessage;
@@ -41,6 +44,7 @@ class _DevicePageState extends State<DevicePage> {
   @override
   void initState() {
     super.initState();
+    _updates = FirmwareUpdates(widget.controller, GitHubReleases.shared);
     widget.pending.addListener(_offerFirmware);
     WidgetsBinding.instance.addPostFrameCallback((_) => _offerFirmware());
   }
@@ -81,6 +85,7 @@ class _DevicePageState extends State<DevicePage> {
           controller: widget.controller,
           target: target,
           initialPackage: file,
+          updates: _updates,
           pending: widget.pending,
         ),
       ),
@@ -89,6 +94,7 @@ class _DevicePageState extends State<DevicePage> {
 
   @override
   void dispose() {
+    _updates.dispose();
     widget.pending.removeListener(_offerFirmware);
     if (_historyMessage != null) widget.controller.cancelHistory();
     super.dispose();
@@ -291,11 +297,20 @@ class _DevicePageState extends State<DevicePage> {
                                     '固件升级',
                                     style: AppTokens.body,
                                   ),
-                                  subtitle: Text(
-                                    target == null
-                                        ? '当前设备未提供 RCSP 升级服务'
-                                        : '从手机选择本地 .ufw 升级包',
-                                    style: AppTokens.note,
+                                  subtitle: ListenableBuilder(
+                                    listenable: _updates,
+                                    builder: (_, _) => Text(
+                                      target == null
+                                          ? '当前设备未提供 RCSP 升级服务'
+                                          : _updates.latest != null
+                                          ? '有新固件  ${st.firmwareVersion} → ${_updates.latest!.tag.version}'
+                                          : _updates.checking
+                                          ? '正在检查更新…'
+                                          : _updates.blocked != null
+                                          ? '在线升级不可用 · 查看原因及本地升级'
+                                          : '检查更新或选择本地文件',
+                                      style: AppTokens.note,
+                                    ),
                                   ),
                                   trailing: const Icon(
                                     Icons.chevron_right_rounded,

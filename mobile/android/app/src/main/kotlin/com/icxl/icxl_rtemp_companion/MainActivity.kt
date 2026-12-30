@@ -9,6 +9,7 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var installer: AppInstaller? = null
     private var ota: RiderOta? = null
 
     private val files by lazy { FirmwareFiles(applicationContext) }
@@ -27,6 +28,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        installer = AppInstaller(this)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.icxl.rtemp/update")
+            .setMethodCallHandler(installer)
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "com.icxl.rtemp/firmware")
             .setStreamHandler(files)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.icxl.rtemp/ota")
@@ -67,7 +71,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        installer?.onResult(requestCode)
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        installer?.close()
+        installer = null
         files.close()
         ota?.abort()
         super.cleanUpFlutterEngine(flutterEngine)

@@ -46,6 +46,7 @@ struct lp_ws_t lp_winsize = {
 void lp_winsize_init(struct lp_ws_t *lp);
 
 static STATUS rider_status_table;
+static u8 registered_v004;
 
 /** Return the fixed product name; VM configuration cannot override it. */
 const char *bt_get_local_name(void)
@@ -72,6 +73,10 @@ void bt_set_mac_addr(u8 *addr)
 {
     if (!addr) {
         return;
+    }
+    /* A test-box address change invalidates the boot-time check immediately. */
+    if (memcmp(bt_cfg.mac_addr, addr, sizeof(bt_cfg.mac_addr))) {
+        registered_v004 = 0;
     }
     memcpy(bt_cfg.mac_addr, addr, sizeof(bt_cfg.mac_addr));
     syscfg_write(CFG_BT_MAC_ADDR, bt_cfg.mac_addr, sizeof(bt_cfg.mac_addr));
@@ -155,12 +160,44 @@ static void rider_load_mac(void)
     memcpy(bt_cfg.mac_addr, mac, sizeof(bt_cfg.mac_addr));
 }
 
-/** Read only hardware-independent settings and preserve the fixed identity. */
+uint8_t rider_v004_registered(void)
+{
+    return registered_v004;
+}
+
+/* A v004 binary alone cannot tell whether L2 and C13 were fitted. Only the
+ * separate, wired commissioning image may provision an inspected unit.
+ * Bind the record to BTIF so resetting BTIF or copying VM fails closed. */
+static void rider_load_board(void)
+{
+    registered_v004 = 0;
+#if RIDER_BOARD_V004 && TCFG_CHARGE_ENABLE
+    u8 expected[14] = {'R','C','T',1,'v','0','0','4'};
+    u8 stored[sizeof(expected) + 1];
+    int len;
+    if (syscfg_read(CFG_BT_MAC_ADDR, expected + 8, 6) != 6 ||
+        memcmp(expected + 8, bt_cfg.mac_addr, 6)) {
+        return;
+    }
+    len = syscfg_read(CFG_RIDER_BOARD_REGISTRATION, stored, sizeof(stored));
+#if defined(RIDER_FACTORY_V004) && RIDER_FACTORY_V004
+    puts("RIDER-FACTORY-V004\r\n");
+    if (len <= 0 &&
+        syscfg_write(CFG_RIDER_BOARD_REGISTRATION, expected, sizeof(expected)) == sizeof(expected)) {
+        len = syscfg_read(CFG_RIDER_BOARD_REGISTRATION, stored, sizeof(stored));
+    }
+#endif
+    registered_v004 = len == sizeof(expected) && !memcmp(stored, expected, sizeof(expected));
+#endif
+}
+
+/** Load the base address before checking the device-bound board record. */
 void cfg_file_parse(u8 idx)
 {
     (void)idx;
     memcpy(bt_cfg.edr_name, RIDER_CORE_TEMP_NAME, sizeof(RIDER_CORE_TEMP_NAME));
     rider_load_mac();
+    rider_load_board();
     bt_cfg.rf_power = RIDER_RF_POWER_LEVEL;
     bt_max_pwr_set(bt_cfg.rf_power, 5, 8, RIDER_BLE_POWER_LEVEL);
     log_info("BLE TX level=%u\n", (unsigned)RIDER_BLE_POWER_LEVEL);

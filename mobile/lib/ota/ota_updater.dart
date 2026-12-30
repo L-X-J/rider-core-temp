@@ -9,6 +9,8 @@ enum OtaPhase {
   checking,
   reconnecting,
   writing,
+  restarting,
+  restoring,
   verifying,
 }
 

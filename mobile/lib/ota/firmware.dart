@@ -11,11 +11,16 @@ class OtaException implements Exception {
 
 /// Every source hands the updater the exact bytes reviewed by the user.
 class FirmwarePackage {
-  FirmwarePackage._(this.name, this.bytes, this.sha256Hex);
+  FirmwarePackage._(this.name, this.bytes, this.sha256Hex, this.onlineMinimum);
 
   final String name;
   final Uint8List bytes;
   final String sha256Hex;
+  final String? onlineMinimum;
+  String? get boardHint => RegExp(
+    r'^rider-core-temp-(v[0-9]+)-',
+    caseSensitive: false,
+  ).firstMatch(name)?.group(1)?.toLowerCase();
 
   // The 512 KiB Rider currently ships ~394 KiB UFWs, including the loader.
   // Bound allocations independently of package versions and flash layout.
@@ -35,7 +40,11 @@ class FirmwarePackage {
     }
   }
 
-  factory FirmwarePackage.fromBytes(String name, Uint8List data) {
+  factory FirmwarePackage.fromBytes(
+    String name,
+    Uint8List data, {
+    String? onlineMinimum,
+  }) {
     checkFile(name, data.length);
     // ufw_maker appends this fixed 16-byte trailer. This format check
     // cannot establish the board revision or the publisher's identity.
@@ -45,7 +54,12 @@ class FirmwarePackage {
       throw const OtaException('升级包缺少完整的 JLUFW 文件尾，请重新选择。');
     }
     final bytes = Uint8List.fromList(data).asUnmodifiableView();
-    return FirmwarePackage._(name, bytes, sha256.convert(bytes).toString());
+    return FirmwarePackage._(
+      name,
+      bytes,
+      sha256.convert(bytes).toString(),
+      onlineMinimum,
+    );
   }
 
   /// A filename is a hint for the post-reboot check, never a device reading.

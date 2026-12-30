@@ -4,7 +4,7 @@
 
 **A cycling temperature sensor that clips onto a chest strap and connects to a bike computer and a phone at the same time.**
 
-[简体中文](README.md) · [Android 1.5.2](docs/android-signing.md) · [Firmware 0.5.1](apps/rider_core_temp/) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [Enclosure](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE protocol](apps/rider_core_temp/docs/BLE_PROTOCOL.md)
+[简体中文](README.md) · [Android 1.6.0](docs/android-signing.md) · [Firmware 0.6.0](apps/rider_core_temp/) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [Enclosure](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE protocol](apps/rider_core_temp/docs/BLE_PROTOCOL.md)
 
 <img src="hardware/render/Rider-Compact-v0.0.3.png" width="70%" alt="Rider v0.0.3 compact enclosure with strap clip, USB-C port and copper skin contact"> <img src="docs/images/temperature.png" width="22.6%" alt="App 1.5.2 showing the temperature dial, heart rate and sensor battery">
 
@@ -14,19 +14,19 @@
 
 A GT-M601 probe measures skin temperature. An AC6321A4 transmits readings over Bluetooth Low Energy. View temperatures on a compatible bike computer or use the phone app to inspect live charts, check the sensor and export a CSV file.
 
-**Core temperature is an experimental estimate.** Firmware 0.5.1 needs stable skin contact and ten complete minutes of valid heart rate data from a compatible bike computer before it publishes the first estimate. The estimate disappears when heart rate data expires. The model still needs validation against human reference measurements. Do not rely on it for medical decisions or heat alerts.
+**Core temperature is an experimental estimate.** Firmware 0.6.0 needs stable skin contact and ten complete minutes of valid heart rate data from a compatible bike computer before it publishes the first estimate. The estimate disappears when heart rate data expires. The model still needs validation against human reference measurements. Do not rely on it for medical decisions or heat alerts.
 
 ## Try the app
 
-- **Install Android 1.5.2** — Sign in to GitHub, open [Android release APK](https://github.com/L-X-J/rider-core-temp/actions/workflows/android-release.yml) and download `rider-core-temp-android-arm64-release` from the latest `master` run that completed signing. Use an ARM64 phone running Android 10 or later. [Verify the certificate](docs/android-signing.md) before installing. If you used an older test build, export your data before uninstalling it.
+- **Install Android 1.6.0** — Download the signed ARM64 APK from `android-1.6.0-9` on [GitHub Releases](https://github.com/L-X-J/rider-core-temp/releases). Use Android 10 or later and [verify the certificate](docs/android-signing.md). Export your data before removing an older test build. Check for subsequent app updates on the scan screen.
 - **Without hardware** — Run the [Android app](mobile/) in demo mode using the commands below to explore simulated readings and charts.
 - **With a sensor** — Allow Bluetooth scanning and connect to `ICXL-RTemp`. See the [DURA notes](apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入) to check heart rate forwarding.
 
-## Firmware 0.5.1 · v004
+## Firmware 0.6.0 · v004
 
-Sign in to GitHub, open [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) and download **rider-core-temp-firmware-v004** from a `master` run that completed packaging. After extraction, run `shasum -a 256 -c SHA256SUMS`. Use `.elf` for debugging, `.fw` with the Jieli tools and `.ufw` in the app.
+Get the `.ufw` file, `update.json` and `SHA256SUMS` from `firmware-v004-0.6.0` on [GitHub Releases](https://github.com/L-X-J/rider-core-temp/releases). Registered, compatible sensors can check for subsequent updates in the app. The [firmware build](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) also provides the `.elf` for debugging and the `.fw` for wired programming.
 
-**For AC6321A4 boards with L2, C13, DC/DC and on-chip charging only.** Do not install on legacy LDO or external-charger boards such as v0.0.3-SL. Use wired programming when migrating from a version older than 0.5.0 because the [flash layout](docs/build.md#flash-分区) changed. End-to-end OTA is awaiting hardware validation.
+**For AC6321A4 boards with L2, C13, DC/DC and on-chip charging only.** Do not install on legacy LDO or external-charger boards such as v0.0.3-SL. Sensors running 0.5.1 or earlier need [board verification and wired provisioning](docs/build.md#首次登记-v004) first. End-to-end OTA still needs hardware validation.
 
 [Source](apps/rider_core_temp/) · [Pinout](apps/rider_core_temp/docs/BOARD_PINOUT.md) · [BLE protocol](apps/rider_core_temp/docs/BLE_PROTOCOL.md) · [Serial diagnostics](apps/rider_core_temp/DEBUG.md) · [Algorithm](docs/algorithm.md)
 
@@ -52,9 +52,9 @@ The archive also contains v0.0.2 fabrication files. Match the Gerbers, BOM and p
 
 ## Run from source
 
-Each push to `master` checks Android and firmware independently. A product builds when both its build inputs and its version change in that push. Maintainers can also [start a build manually](docs/releases.md).
+When a push to `master` changes both a product’s build inputs and its version, that product’s workflow [publishes a GitHub Release](docs/releases.md) automatically after verification. Manual runs only produce artifacts. Installing an APK or updating a sensor still requires user confirmation.
 
-Install Flutter 3.38.5, JDK 17 and Android SDK 36. Connect an Android phone or start an emulator to try the [1.5.2 app](mobile/). Omit `--dart-define=RIDER_DEMO=true` to connect to a real sensor.
+Install Flutter 3.38.5, JDK 17 and Android SDK 36. Connect an Android phone or start an emulator to try the [1.6.0 app](mobile/). Omit `--dart-define=RIDER_DEMO=true` to connect to a real sensor.
 
 ```sh
 git clone --depth 1 --filter=blob:none --sparse https://github.com/L-X-J/rider-core-temp.git

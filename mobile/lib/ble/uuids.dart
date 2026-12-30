@@ -16,6 +16,12 @@ final Guid kNotifyCharacteristicUuid = Guid(
 final Guid kDeviceInformationServiceUuid = Guid('180a');
 final Guid kFirmwareRevisionUuid = Guid('2a26');
 
+/// Optional, read-only factory registration and checked layout.
+final Guid kUpdateIdentityService = Guid(
+  '00002130-5B1E-4347-B07C-97B514DAE121',
+);
+final Guid kUpdateIdentity = Guid('00002131-5B1E-4347-B07C-97B514DAE121');
+
 /// Standard Battery Service.
 final Guid kBatteryServiceUuid = Guid('0000180F-0000-1000-8000-00805F9B34FB');
 

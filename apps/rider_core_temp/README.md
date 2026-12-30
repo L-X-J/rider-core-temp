@@ -157,6 +157,7 @@ profile 使用 `include/core_temp_profile.h` 中的静态 ATT 数据，所有多
 | Device Information / Firmware Revision | `0x180A` / `0x2A26` | Read | `0x0023` | - |
 | Rider Debug Snapshot Service | `00002110-5B1E-4347-B07C-97B514DAE121` | service | - | - |
 | Rider Debug Snapshot | `00002111-5B1E-4347-B07C-97B514DAE121` | Read, Notify | `0x0026` | `0x0027` |
+| [升级兼容性](docs/BLE_PROTOCOL.md#升级兼容性) | `2130` / `2131`（完整私有 UUID） | Read | `0x0033` | - |
 
 ### 调试快照帧（0x2111）
 
@@ -193,7 +194,7 @@ profile 使用 `include/core_temp_profile.h` 中的静态 ATT 数据，所有多
 
 ### 设备循环日志
 
-从 0.5.0 开始，无需手机连接，设备每 5 秒记录一次皮温、已发布核心估值、心率、电量、充电状态和区间内的电源键事件。关机时如还有未写出的按键，额外写最后一条。温度无效和未收到心率都保留缺失信息。使用 [App 1.5.2](../../mobile/README.md) 可以还原 CSV。读写契约见[设备循环日志](docs/BLE_PROTOCOL.md#设备循环日志)。
+从 0.5.0 开始，无需手机连接，设备每 5 秒记录一次皮温、已发布核心估值、心率、电量、充电状态和区间内的电源键事件。关机时如还有未写出的按键，额外写最后一条。温度无效和未收到心率都保留缺失信息。使用 [App 1.6.0](../../mobile/README.md) 可以还原 CSV。读写契约见[设备循环日志](docs/BLE_PROTOCOL.md#设备循环日志)。
 
 AC6321A4 使用 512 KiB Flash。单备份打包配置将 VM 下限设为 72 KiB，保留 RCSP 升级所需的至少 68 KiB。独立 `RLOG` 为 64 KiB，当前打包范围为 `[0x6e000, 0x7e000)`。固件必须先从 SDK 取得同名分区并核对地址、长度和容量，检查失败时禁用日志。旧布局的 EXIF 和 BTIF 地址会变化，首次迁移要验证有线恢复、设备身份和升级兼容性，不能凭分区空间检查认定 OTA 已可用。
 
@@ -203,11 +204,13 @@ AC6321A4 使用 512 KiB Flash。单备份打包配置将 VM 下限设为 72 KiB�
 
 当前板级 `board_ac632n_rider_global_build_cfg.h` 将 `CONFIG_APP_OTA_ENABLE` 设为 `1`，双备份仍为 `0`。Rider profile 编译 RCSP `AE00/AE01/AE02` 服务，通过 `RCSP_BTMATE_EN`、`RCSP_UPDATE_EN` 打开 BLE OTA 命令路径。单备份模式的 `EXIF` 区域由后处理配置生成。
 
-[Flutter 配套 App 1.5.2](../../mobile/README.md) 支持从本地选择 `.ufw`，确认后通过杰理 SDK 进行认证和传输，重连后读取 `2A26`。实机仍需验证认证、文件信息、分块 ACK、校验和重启。此前 [0.3.1-rc.1 升级 0.4.0 的实测](../../docs/build.md#ota-实机记录) 在 `0xE1` 查询文件偏移时超时。[0.5.0 的分区布局](../../docs/build.md#flash-分区) 有变化，首次迁移建议使用有线烧录。
+[配套 App](../../mobile/README.md#在线更新) 支持在线下载、选择本地 `.ufw` 和从系统打开文件。新特征 `2131` 仅报告板型登记及分区状态，设备实际版本仍只读 `2A26`。普通固件只能读取板型登记。旧设备先由维护者[核板和有线登记](../../docs/build.md#首次登记-v004)。升级确认前复读版本、板型和电量，确认后才向杰理 SDK 移交连接。传输完成后重连原设备并读取 `2A26`，与目标版本完全一致才算成功。
 
-## 0.5.1 骑行核心温度估算
+实机仍需验证认证、文件信息、分块 ACK、校验和重启。此前 [0.3.1-rc.1 升级 0.4.0 的实测](../../docs/build.md#ota-实机记录) 在 `0xE1` 查询文件偏移时超时。[0.5.0 的分区布局](../../docs/build.md#flash-分区) 有变化，从更早版本跨越此边界必须有线迁移。
 
-产品版本由 `include/rider_core_temp.h` 的 `RIDER_CORE_TEMP_FIRMWARE_VERSION` 定义。当前 Firmware Revision 为 `0.5.1`，诊断帧中的 `model_version` 为 `2`。本次接入独立的固件构建工作流，沿用 0.5.0 的算法、BLE 协议和日志分区。
+## 0.6.0 骑行核心温度估算
+
+产品版本由 `include/rider_core_temp.h` 的 `RIDER_CORE_TEMP_FIRMWARE_VERSION` 定义。当前 Firmware Revision 为 `0.6.0`，诊断帧中的 `model_version` 为 `2`。本次增加只读升级兼容性特征，沿用 0.5.0 的算法、调试帧和日志分区。
 
 | 阶段 | 实际输出 |
 |---|---|

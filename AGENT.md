@@ -19,7 +19,7 @@ Rider CoreTemp 基于杰理 AC63 SDK。根级 Makefile 只编排 Rider 目标，
 
 ## 发版入口
 
-向 `master` 推送同一产品的代码和版本变更时，[Android release APK](.github/workflows/android-release.yml) 和 [Firmware release](.github/workflows/firmware-release.yml) 各自判断是否构建。手动补打仍限 `master`。对外发布使用同一次成功运行中验证的产物，详见[发版说明](docs/releases.md)。
+同一次推送中 App 或固件的构建输入和对应版本同时变化时，独立触发该产品的打包任务。Android 与固件发版分别使用 `master` 上的 [Android release APK](.github/workflows/android-release.yml) 和 [Firmware release](.github/workflows/firmware-release.yml)。[在线更新](mobile/lib/updates/)统一从 GitHub Releases 获取，App 与固件按各自的版本和目标设备独立选版。发布时沿用同一次成功运行中验过的文件，排除调试包和未签名中间产物。本仓库的 `master` 推送在 Android 签名或固件打包成功后，通过[共用发布工作流](.github/workflows/publish-release.yml)校验产物，自动创建指向该次提交的标签并发布正式版。手动补打只生成构建产物。选版和清单契约见[发版说明](docs/releases.md)。
 
 ## 模块职责边界
 
@@ -56,6 +56,8 @@ Rider 的两条 Peripheral 链路共享静态 GATT profile，各自管理订阅�
 Rider CoreTemp 的电源手势由 `apps/rider_core_temp/modules/power/rider_power_key.c` 管理。穿戴板使用 PA1 低有效电源键和 `wk_param.port[1]` 下降沿唤醒，电源提示优先使用 PA7 红灯。片内充电板由板级驱动统一处理充电事件，诊断和 GATT 通过 `rider_board_charge_state()` 读取同一状态。插线时 PA7、PA8 显示充电状态，电源提示期间 PA8 熄灭。未插线时 PA7 显示 BLE 状态，PA8 独立显示温度。旧 DevKit 的 PB3/PB5 映射仅用于旧板。板级引脚以 `board_ac632n_rider_cfg.h` 为准，PB7 的 M601 1-Wire 和 PA0 的 UART0 TX 保持独占。
 
 Rider 循环日志由 `modules/log` 管理采样、位编码和扇区恢复，`board/bd19/rider_log_flash.c` 负责 SDK 分区校验和 Flash IO。只记录与 BLE 相同发布条件下的核心估值。`modules/bt/rider_history.c` 负责按键确认、快照和分页。Flutter 的 `ble/history_reader.dart` 校验和还原数据，`export/csv_exporter.dart` 负责文件和分享，实时曲线与设备历史分别导出。
+
+Rider 配套 App 的 [`lib/ota`](mobile/lib/ota/) 将固件来源和升级会话分开。`LocalFirmwareSource` 负责应用内选择，`FirmwareFiles` 与 `FirmwareImport` 负责系统打开文件。`OnlineFirmwareSource` 只接收 GitHub Release 核验过的 UFW。三条路径均通过 `FirmwarePackage` 和 `FirmwarePolicy` 校验，文件导入只进入核对页，用户确认后才能升级。v004 要求核板登记，普通镜像只读 VM。升级兼容性读取 `2131`，跨 0.5.0 分区必须有线迁移。`BleController` 复核连接、版本、板型和电量，暂停采集并释放连接，再由相应平台的 `RiderOta` 接入杰理 SDK。日常连接只发现 AE00，确认升级后才订阅 AE02。升级与日志导出互斥，SDK 报告完成后再从原设备读取 `2A26` 核对版本。
 
 Rider 产品固件版本的唯一真相源是 `apps/rider_core_temp/include/rider_core_temp.h` 中的 `RIDER_CORE_TEMP_FIRMWARE_VERSION`，格式必须为 SemVer。任何包含 Rider 固件源码、板级配置或固件构建配置的推送，必须在推送前递增该版本（至少递增 patch，或按变更语义提升 minor/major），且不得复用已经烧录过的版本号；启动串口日志和 BLE Device Information `0x2A26` 必须直接引用该宏，不得复制独立版本常量。版本变化必须同步 Rider 模块说明、调试说明和算法记录。
 

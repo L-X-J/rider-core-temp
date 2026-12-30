@@ -11,6 +11,7 @@ import 'package:icxl_rtemp_companion/ble/history_reader.dart';
 import 'package:icxl_rtemp_companion/models/history_sample.dart';
 import 'package:icxl_rtemp_companion/models/device_status.dart';
 import 'package:icxl_rtemp_companion/models/temp_sample.dart';
+import 'package:icxl_rtemp_companion/ota/compatibility.dart';
 import 'package:icxl_rtemp_companion/ota/firmware.dart';
 import 'package:icxl_rtemp_companion/ota/ota_updater.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -46,6 +47,11 @@ class BleController extends ChangeNotifier {
   OtaTarget? _otaTarget;
   OtaTarget? get otaTarget => _otaTarget;
   BluetoothCharacteristic? _batteryLevel;
+  BluetoothCharacteristic? _identityChar;
+  BluetoothCharacteristic? _revisionChar;
+  String? _updateIdentity;
+  String? get updateIdentity => _updateIdentity;
+  bool get upgrading => _upgrading;
   bool _upgrading = false;
   int? _exportSession;
   bool _cancelRequested = false;
@@ -211,7 +217,11 @@ class BleController extends ChangeNotifier {
     await _connect(device);
   }
 
-  Future<void> _connect(BluetoothDevice device, {bool afterOta = false}) async {
+  Future<void> _connect(
+    BluetoothDevice device, {
+    bool afterOta = false,
+    OtaProgress? progress,
+  }) async {
     final session = ++_session;
     bool current() => !_disposed && !_mockMode && _session == session;
     await stopScan();
@@ -283,7 +293,12 @@ class BleController extends ChangeNotifier {
           if (service.uuid == kDeviceInformationServiceUuid &&
               c.uuid == kFirmwareRevisionUuid &&
               c.properties.read) {
-            firmwareChar = c;
+            _revisionChar = firmwareChar = c;
+          }
+          if (service.uuid == kUpdateIdentityService &&
+              c.uuid == kUpdateIdentity &&
+              c.properties.read) {
+            _identityChar = c;
           }
           if (service.uuid == kBatteryServiceUuid &&
               c.uuid == kBatteryLevelUuid &&
@@ -311,6 +326,7 @@ class BleController extends ChangeNotifier {
       if (!current()) return;
       if (!device.isConnected) throw StateError('设备已断开');
       _setStatus(_status.copyWith(connection: ConnectionStateUi.connected));
+      progress?.call(OtaPhase.verifying, null);
       final initial = _startTelemetry(
         device,
         firmwareChar,
@@ -346,13 +362,21 @@ class BleController extends ChangeNotifier {
       if (readMetadata) {
         nextMetadataReadMs = elapsed.elapsedMilliseconds + 60000;
       }
+      if (readMetadata && _identityChar != null && _updateIdentity == null) {
+        try {
+          final id = ascii.decode(await _identityChar!.read(timeout: 4));
+          if (!current()) return;
+          _updateIdentity = id;
+          notifyListeners();
+        } catch (_) {
+          if (!current()) return;
+        }
+      }
       if (readMetadata && firmware != null && _status.firmwareVersion == null) {
         try {
           final bytes = await firmware.read(timeout: 4);
           if (!current()) return;
-          final revision = utf8
-              .decode(bytes.takeWhile((b) => b != 0).toList())
-              .trim();
+          final revision = utf8.decode(bytes);
           if (revision.isNotEmpty) {
             _setStatus(_status.copyWith(firmwareVersion: revision));
           }
@@ -495,6 +519,16 @@ class BleController extends ChangeNotifier {
     return _powerBlockReason();
   }
 
+  String? packageBlockReason(OtaTarget target, FirmwarePackage file) =>
+      otaBlockReason(target) ??
+      FirmwarePolicy.packageBlock(
+        current: status.firmwareVersion,
+        profile: updateIdentity,
+        target: file.versionHint,
+        boardHint: file.boardHint,
+        onlineMinimum: file.onlineMinimum,
+      );
+
   String? _powerBlockReason() {
     if (status.chargeState == ChargeState.inputFault) return '供电异常，请检查充电连接。';
     final battery = status.batteryPercent;
@@ -511,7 +545,7 @@ class BleController extends ChangeNotifier {
     FirmwarePackage package,
     OtaProgress progress,
   ) async {
-    final reason = otaBlockReason(target);
+    final reason = packageBlockReason(target, package);
     if (reason != null) throw OtaException(reason);
     final device = _device;
     if (device == null || !device.isConnected) {
@@ -519,6 +553,25 @@ class BleController extends ChangeNotifier {
     }
     _upgrading = true;
     try {
+      // Re-read on this same application GATT before handing it to the SDK.
+      // A stale cached reading, failed read or a different session cannot pass.
+      final String revision;
+      final String? identity;
+      try {
+        revision = utf8.decode(await _revisionChar!.read(timeout: 4));
+        identity = _identityChar == null
+            ? null
+            : ascii.decode(await _identityChar!.read(timeout: 4));
+      } catch (_) {
+        throw const OtaException('无法复核固件版本和板型，请重新连接。');
+      }
+      if (_disposed ||
+          target != _otaTarget ||
+          !device.isConnected ||
+          revision != status.firmwareVersion ||
+          identity != updateIdentity) {
+        throw const OtaException('设备或版本已变化，请重新连接后核对。');
+      }
       // Normal telemetry caches 2A19 for a minute. Check power again at
       // confirmation, while the application GATT is still available.
       final List<int>? level;
@@ -544,11 +597,24 @@ class BleController extends ChangeNotifier {
         throw const OtaException('未能安全切换到升级连接，请重新连接设备。');
       }
       await OtaUpdater().install(target.deviceId, package, progress);
-      progress(OtaPhase.verifying, null);
+      progress(OtaPhase.restarting, null);
       await Future<void>.delayed(const Duration(seconds: 2));
       if (_disposed || _session != handoff) return null;
-      await _connect(device, afterOta: true);
-      return _status.firmwareVersion;
+      for (var attempt = 0; attempt < 3 && !_disposed; attempt++) {
+        progress(OtaPhase.restoring, null);
+        await _connect(device, afterOta: true, progress: progress);
+        if (_disposed) return null;
+        if (_device == device &&
+            device.isConnected &&
+            _status.connection == ConnectionStateUi.connected) {
+          if (package.onlineMinimum != null && updateIdentity != identity) {
+            throw const OtaException('重连后无法确认原板型与分区，请核对设备。');
+          }
+          if (_status.firmwareVersion != null) return _status.firmwareVersion;
+        }
+        if (attempt < 2) await Future<void>.delayed(const Duration(seconds: 2));
+      }
+      return null;
     } finally {
       _upgrading = false;
       if (!_disposed) notifyListeners();
@@ -558,6 +624,9 @@ class BleController extends ChangeNotifier {
   Future<void> _releaseLink({required bool disconnectDevice}) {
     _otaTarget = null;
     _batteryLevel = null;
+    _identityChar = null;
+    _revisionChar = null;
+    _updateIdentity = null;
     _history = null;
     _frameAge.stop();
     _telemetryTimer?.cancel();

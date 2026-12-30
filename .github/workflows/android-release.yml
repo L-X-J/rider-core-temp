@@ -77,6 +77,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: android-release
+    outputs:
+      artifact-id: ${{ steps.signed.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,7 +99,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
         run: ./scripts/sign-android.sh unsigned/*-unsigned.apk
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: signed
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rider-core-temp-android-arm64-release
           path: |
@@ -105,3 +108,19 @@ jobs:
             dist/android-release/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+      - name: Show signed build
+        run: |
+          version=$(awk '/^version:/ { print $2 }' mobile/pubspec.yaml)
+          echo "Signed Android $version · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: sign
+    if: >-
+      github.repository == 'L-X-J/rider-core-temp' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' && needs.sign.result == 'success'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      product: android
+      artifact-id: ${{ needs.sign.outputs.artifact-id }}

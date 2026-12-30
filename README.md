@@ -4,7 +4,7 @@
 
 **夹在骑行胸带上的温度传感器，可同时连接码表和手机。**
 
-[English](README-en.md) · [Android 1.5.2](docs/android-signing.md) · [固件 0.5.1](apps/rider_core_temp/) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [3D 外壳](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE 协议](apps/rider_core_temp/docs/BLE_PROTOCOL.md)
+[English](README-en.md) · [Android 1.6.0](docs/android-signing.md) · [固件 0.6.0](apps/rider_core_temp/) · [PCB](https://github.com/L-X-J/rider-core-temp/blob/rider-freeze-20261209/apps/rider_core_temp/hardware/README.md) · [3D 外壳](https://github.com/L-X-J/rider-core-temp/tree/rider-freeze-20261209/apps/rider_core_temp/hardware/mechanical/v0.0.3) · [BLE 协议](apps/rider_core_temp/docs/BLE_PROTOCOL.md)
 
 <img src="hardware/render/Rider-Compact-v0.0.3.png" width="70%" alt="Rider v0.0.3 紧凑外壳的胸带夹、USB-C 接口与贴肤铜片"> <img src="docs/images/temperature.png" width="22.6%" alt="App 1.5.2 设备页，显示温度表盘、心率和胸带电量">
 
@@ -14,19 +14,19 @@
 
 Rider 用 GT-M601 探头测量贴肤温度，由 AC6321A4 通过低功耗蓝牙发送读数。骑行时可以在兼容的码表上查看温度，也可以用手机看实时曲线、检查传感器状态、导出 CSV。
 
-**皮温是实测值，核心温度是实验估值。** 固件 0.5.1 需要稳定贴肤和持续转发的心率，冷启动时累计 10 个完整的有效心率分钟后才会显示核心温度。心率过期后估值会消失。模型仍待人体参考验证，请勿用于医疗判断或热风险预警。
+**皮温是实测值，核心温度是实验估值。** 固件 0.6.0 需要稳定贴肤和持续转发的心率，冷启动时累计 10 个完整的有效心率分钟后才会显示核心温度。心率过期后估值会消失。模型仍待人体参考验证，请勿用于医疗判断或热风险预警。
 
 ## 先体验 App
 
-- **安装 Android 1.5.2**　登录 GitHub，打开 [Android release APK](https://github.com/L-X-J/rider-core-temp/actions/workflows/android-release.yml)，选择 `master` 最近一次签名成功的运行，在 **Artifacts** 下载 `rider-core-temp-android-arm64-release`。支持 Android 10 及以上的 ARM64 手机。解压后按[签名说明](docs/android-signing.md)核对证书。旧测试包用户请先导出数据，卸载后再安装。
+- **安装 Android 1.6.0**　从 [GitHub Releases](https://github.com/L-X-J/rider-core-temp/releases) 选择 `android-1.6.0-9`，下载正式签名的 ARM64 APK。支持 Android 10 及以上系统。首次安装按[签名说明](docs/android-signing.md)核对证书，旧测试包用户请先导出数据。后续可在首页点「App 更新」。
 - **没有硬件**　用 [App 源码](mobile/)运行下方的离线演示，查看模拟数据和曲线。
 - **已有胸带**　开启蓝牙并授权扫描，连接 `ICXL-RTemp`。需要心率时，按 [DURA 接入说明](apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入)核对码表是否在转发心率。
 
-## 固件 0.5.1 · v004
+## 固件 0.6.0 · v004
 
-登录 GitHub，在 [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) 选择 `master` 上打包成功的运行，下载 **rider-core-temp-firmware-v004**。解压后按[构建与下载说明](docs/build.md#github-actions)核对 SHA-256。包内提供调试用 `.elf`、杰理工具使用的 `.fw` 和 App 读取的 `.ufw`。
+从 [GitHub Releases](https://github.com/L-X-J/rider-core-temp/releases) 选择 `firmware-v004-0.6.0` 获取 `.ufw`、`update.json` 和 `SHA256SUMS`。已登记且兼容的设备可在 App 的「固件升级」里检查后续更新。开发者可从 [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) 的构建产物中另取调试用 `.elf` 和有线工具使用的 `.fw`。
 
-**仅适用于装有 L2、C13 的 AC6321A4 DC/DC 片内充电板。** 旧 LDO 板和外置充电板（包括 v0.0.3-SL）不能使用。首次从 0.5.0 之前的版本迁移涉及[分区变化](docs/build.md#flash-分区)，建议有线烧录。完整 OTA 链路仍待实机验证。
+**仅适用于装有 L2、C13 的 AC6321A4 DC/DC 片内充电板。** 旧 LDO 板和外置充电板（包括 v0.0.3-SL）不能使用。0.5.1 及更早版本缺少板型登记信息，首次迁移需要[核板和有线登记](docs/build.md#首次登记-v004)。完整 OTA 链路仍待实机验证。
 
 [固件源码](apps/rider_core_temp/) · [引脚对照](apps/rider_core_temp/docs/BOARD_PINOUT.md) · [BLE 协议](apps/rider_core_temp/docs/BLE_PROTOCOL.md) · [串口调试](apps/rider_core_temp/DEBUG.md) · [算法记录](docs/algorithm.md)
 
@@ -52,9 +52,9 @@ Rider 用 GT-M601 探头测量贴肤温度，由 AC6321A4 通过低功耗蓝牙�
 
 ## 从源码运行
 
-向 `master` 推送时，App 和固件分别检查代码和版本。两者在同一次推送中都有变化时，对应工作流自动打包。也可手动重建。详见[自动构建条件](docs/releases.md#自动构建条件)。
+同一次推送到 `master` 时，哪个产品的构建输入和版本一起变更，哪个产品就会独立构建，并在校验通过后[自动发布正式版](docs/releases.md)。手动补打只生成构建产物。安装 APK 和执行设备 OTA 均需用户确认。
 
-在 Android 上体验 1.5.2 可只检出 [App 源码](mobile/)和构建脚本。安装 Flutter 3.38.5、JDK 17 和 Android SDK 36，连接 Android 手机或启动模拟器后执行以下命令。连接真实设备时去掉 `--dart-define=RIDER_DEMO=true`。
+在 Android 上体验 1.6.0 可只检出 [App 源码](mobile/)和构建脚本。安装 Flutter 3.38.5、JDK 17 和 Android SDK 36，连接 Android 手机或启动模拟器后执行以下命令。连接真实设备时去掉 `--dart-define=RIDER_DEMO=true`。
 
 ```sh
 git clone --depth 1 --filter=blob:none --sparse https://github.com/L-X-J/rider-core-temp.git

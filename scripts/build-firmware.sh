@@ -19,16 +19,32 @@ fi
 version=$(awk -F'"' '/^#define RIDER_CORE_TEMP_FIRMWARE_VERSION / {print $2}' apps/rider_core_temp/include/rider_core_temp.h)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]] || { echo "Invalid firmware version" >&2; exit 1; }
 name="rider-core-temp-v004-$version"
-out="$root/dist/firmware"
+out="${RIDER_DIST:-$root/dist}/firmware"
+factory=0
+if [[ $# == 1 && $1 == --provision-v004 && ${GITHUB_ACTIONS:-} != true ]]; then
+    # Local wired fixture only. Never create a distributable UFW in this mode.
+    factory=1
+    out="${RIDER_DIST:-$root/dist}/factory-v004"
+elif [[ $# != 0 ]]; then
+    echo "Usage: $0 [--provision-v004 (local only)]" >&2
+    exit 2
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 ulimit -Sn 8192
 make -C "$board" -f Makefile -f "$root/scripts/firmware.mk" -j"$(nproc)" \
-    RIDER_PROFILE=v004 TOOL_DIR="$jieli/q32s/bin" BUILD_DIR="$work" rider-package-inputs
+    RIDER_PROFILE=v004 RIDER_FACTORY="$factory" TOOL_DIR="$jieli/q32s/bin" BUILD_DIR="$work" rider-package-inputs
 
 cd "$work"
 # Refuse to label an ELF from a different revision as this release.
 LC_ALL=C grep -azFxq "$version" rider-v004.elf || { echo "Firmware revision missing from ELF" >&2; exit 1; }
+if [[ $factory == 1 ]]; then
+    LC_ALL=C grep -aq 'RIDER-FACTORY-V004' rider-v004.elf
+    LC_ALL=C grep -azFxq 'RCT1:factory' rider-v004.elf
+else
+    LC_ALL=C grep -azFxq 'RCT1:v004:rlog64-v1' rider-v004.elf
+    if LC_ALL=C grep -aq 'RIDER-FACTORY-V004' rider-v004.elf; then exit 1; fi
+fi
 # Run only the SDK's ELF-to-app.bin step. Never invoke strip-ini or host-client.
 grep -q '^/opt/utils/strip-ini ' download.sh
 sed '/^\/opt\/utils\/strip-ini /,$d' download.sh > extract.sh
@@ -38,6 +54,9 @@ bash -eo pipefail extract.sh rider-v004
 test -s app.bin
 sed -i -e 's/\r$//' -e '/^[[:space:]]*$/d' isd_config.ini
 grep -Eq '^RLOG_LEN[[:space:]]*=[[:space:]]*0x10000' isd_config.ini
+for region in VM BTIF; do
+    grep -Eq "^${region}_OPT[[:space:]]*=[[:space:]]*1[[:space:]]*;" isd_config.ini
+done
 cp "$tools"/{bd19loader.bin,cfg_tool.bin,flash_params.bin,ota.bin,p11_code.bin,script.ver,tone.cfg,uboot.boot} .
 
 # The vendor packer may attempt device discovery. Refuse any non-root USB device.
@@ -55,9 +74,20 @@ cat pack.log
 if (( rc != 0 && rc != 245 )); then exit "$rc"; fi
 grep -Fq 'Device offline, only package the file.' pack.log
 grep -Fq 'PASS: BLE rcsp upgrade' pack.log
+grep -Fwq 'RLOG_RESERVED_START : 0x6e000' pack.log
+grep -Fwq 'RLOG_RESERVED_END : 0x7e000' pack.log
+grep -Fwq 'BTIF_RESERVED_START : 0x7e000' pack.log
 test -s jl_isd.fw
 fw_add -noenc -fw jl_isd.fw -add ota.bin -type 100 -out jl_isd.fw
 fw_add -noenc -fw jl_isd.fw -add script.ver -out jl_isd.fw
+if [[ $factory == 1 ]]; then
+    mkdir -p "$out"
+    cp jl_isd.fw "$out/$name-FACTORY-ONLY.fw"
+    cd "$out"
+    sha256sum "$name-FACTORY-ONLY.fw" > SHA256SUMS
+    sha256sum -c SHA256SUMS
+    exit 0
+fi
 ufw_maker --fw jl_isd.fw --output "$name.ufw"
 # Match the file contract used by the mobile OTA picker.
 test "$(stat -c %s "$name.ufw")" -ge 192
