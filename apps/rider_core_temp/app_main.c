@@ -8,6 +8,7 @@
 #include "btstack/avctp_user.h"
 #include "btstack/btstack_task.h"
 #include "rider_board_diag.h"
+#include "rider_board_power.h"
 #include "rider_core_temp.h"
 #include "rider_power_key.h"
 
@@ -52,7 +53,7 @@ void app_var_init(void)
     app_var.auto_off_time = 0;
     app_var.warning_tone_v = 340;
     app_var.poweroff_tone_v = 330;
-    app_var.rf_power = 6; /* 降低 TX 峰值，减轻 VDDIO 跌落 */
+    app_var.rf_power = RIDER_BLE_POWER_LEVEL;
 }
 
 /** Start the one BLE peripheral stack used by the Rider product. */
@@ -63,6 +64,10 @@ static void rider_app_start(void)
     }
 
     rider_btstack_started = 1;
+#if TCFG_CHARGE_ENABLE
+    rider_board_charge_events(1);
+    log_info("v004 charger awaiting USB and trim\n");
+#endif
     log_info("Firmware version: %s\n", RIDER_CORE_TEMP_FIRMWARE_VERSION);
     clk_set("sys", BT_NORMAL_HZ);
     bt_pll_para(TCFG_CLOCK_OSC_HZ, clk_get("sys"), 0, 0);
@@ -81,6 +86,9 @@ static void rider_app_stop(void)
         return;
     }
 
+#if TCFG_CHARGE_ENABLE
+    rider_board_charge_events(0);
+#endif
     rider_core_temp_stop_scheduler();
     btstack_ble_exit(0);
     rider_btstack_started = 0;
@@ -107,7 +115,7 @@ static int rider_state_machine(struct application *app, enum app_state state,
     return 0;
 }
 
-/** Forward only Bluetooth status/HCI events to the local BLE lifecycle. */
+/** Dispatch events to their board or Bluetooth handlers. */
 static int rider_event_handler(struct application *app, struct sys_event *event)
 {
     (void)app;
@@ -115,6 +123,12 @@ static int rider_event_handler(struct application *app, struct sys_event *event)
         return FALSE;
     }
 
+#if TCFG_CHARGE_ENABLE
+    if (event->type == SYS_DEVICE_EVENT && (u32)event->arg == DEVICE_EVENT_FROM_CHARGE) {
+        rider_board_charge_event(event->u.dev.event);
+        return TRUE;
+    }
+#endif
     if (event->type == SYS_BT_EVENT) {
         if ((u32)event->arg == SYS_BT_EVENT_TYPE_CON_STATUS) {
             bt_comm_ble_status_event_handler(&event->u.bt);

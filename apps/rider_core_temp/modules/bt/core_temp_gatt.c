@@ -7,7 +7,9 @@
 #include "gatt_common/le_gatt_common.h"
 #include "le_common.h"
 #include "btstack/le/att.h"
-#include "asm/adc_api.h"
+#include "rider_history.h"
+#include "rider_log.h"
+#include "rider_power_key.h"
 #if RCSP_BTMATE_EN
 #include "rcsp_bluetooth.h"
 #include "JL_rcsp_api.h"
@@ -77,32 +79,6 @@ static rider_peer_t *rider_find_peer(u16 handle)
         }
     }
     return NULL;
-}
-
-/** Return whether the configured CORE projection has a publishable value. */
-static u8 rider_core_frame_value_available(
-    const rider_temperature_snapshot_t *snapshot)
-{
-    if (!snapshot || !snapshot->heart_rate_valid || !snapshot->heart_rate_used ||
-        !snapshot->skin_valid || snapshot->data_freshness != RIDER_TEMP_FRESHNESS_FRESH) {
-        return 0;
-    }
-#if RIDER_CORE_TEMP_PUBLISH_MODE == RIDER_CORE_TEMP_PUBLISH_STRICT
-    return snapshot->core_estimate_valid && snapshot->core_estimate_verified &&
-           snapshot->core_state == RIDER_CORE_STATE_READY;
-#elif RIDER_CORE_TEMP_PUBLISH_MODE == RIDER_CORE_TEMP_PUBLISH_EXPERIMENTAL
-    return snapshot->core_estimate_valid && snapshot->core_state == RIDER_CORE_STATE_READY;
-#else
-    return 0;
-#endif
-}
-
-/** Select the mandatory CORE field while preserving the shadow sentinel. */
-static int16_t rider_core_frame_value(
-    const rider_temperature_snapshot_t *snapshot)
-{
-    return rider_core_frame_value_available(snapshot)
-        ? snapshot->core_temperature_centi : 0x7fff;
 }
 
 /** Return whether the standard HTS characteristic can publish core data. */
@@ -180,10 +156,6 @@ static void rider_log_att_payload(const char *operation, u16 connection_handle,
         put_buf((void *)buffer, dump_size);
     }
 }
-
-#if RIDER_BATTERY_FULL_MV <= RIDER_BATTERY_EMPTY_MV
-#error "Rider battery full voltage must be above empty voltage"
-#endif
 
 static gatt_server_cfg_t rider_server_config = {
     .att_read_cb = rider_att_read_callback,
@@ -292,32 +264,6 @@ static int rider_send_subscribed_value(u16 connection_handle, u16 value_handle,
     return result;
 }
 
-/** 读 VBAT 毫伏：AC632N AD_CH_VBAT 为 1/4 分压。 */
-static u32 rider_get_battery_mv(void)
-{
-    return adc_get_voltage(AD_CH_VBAT) * 4;
-}
-
-/** 3.6V 锂电：3.30V=0%，>=4.20V=100%。走标准 0x2A19。 */
-static u8 rider_battery_percent_from_mv(u32 battery_mv)
-{
-    u32 span_mv = RIDER_BATTERY_FULL_MV - RIDER_BATTERY_EMPTY_MV;
-
-    if (battery_mv <= RIDER_BATTERY_EMPTY_MV) {
-        return 0;
-    }
-    if (battery_mv >= RIDER_BATTERY_FULL_MV) {
-        return 100;
-    }
-    return (u8)(((battery_mv - RIDER_BATTERY_EMPTY_MV) * 100 + span_mv / 2) /
-                span_mv);
-}
-
-static u8 rider_get_battery_level(void)
-{
-    return rider_battery_percent_from_mv(rider_get_battery_mv());
-}
-
 /** Encode the variable-length CORE temperature notification frame. */
 static u16 rider_make_core_frame(u8 *frame, u16 frame_size,
                                  const rider_temperature_snapshot_t *snapshot)
@@ -330,8 +276,15 @@ static u16 rider_make_core_frame(u8 *frame, u16 frame_size,
 static u16 rider_make_debug_frame(u8 *frame, u16 frame_size,
                                   const rider_temperature_snapshot_t *snapshot)
 {
+    rider_debug_diagnostics_t diag = {0};
+
+    rider_temp_copy_m601_diag(&diag.m601);
+#if TCFG_CHARGE_ENABLE
+    /* Sample at TX/read time even when the temperature sequence is unchanged. */
+    diag.charge = rider_board_charge_state();
+#endif
     return rider_encode_debug_snapshot_frame(frame, frame_size, snapshot,
-                                             rider_core_frame_value(snapshot));
+                                             rider_core_frame_value(snapshot), &diag);
 }
 
 /** Encode the SIG Health Thermometer IEEE-11073 FLOAT measurement. */
@@ -616,6 +569,10 @@ static uint16_t rider_att_read_callback(hci_con_handle_t connection_handle,
     rider_temperature_snapshot_t snapshot;
     u16 value_len;
 
+    if (att_handle == RIDER_ATT_HISTORY_VALUE_HANDLE) {
+        return rider_history_read(connection_handle, offset, buffer, buffer_size,
+                                  sys_timer_get_ms(), rider_power_key_short_count());
+    }
     /* Read callbacks fill the caller's buffer; do not dump it before it is
      * populated, but keep the handle trace for connection diagnostics. */
     rider_log_att_payload("read", connection_handle, att_handle, 0, offset,
@@ -676,6 +633,25 @@ static uint16_t rider_att_read_callback(hci_con_handle_t connection_handle,
         return rider_copy_value((const u8 *)RIDER_CORE_TEMP_MODEL,
                                 strlen(RIDER_CORE_TEMP_MODEL), offset,
                                 buffer, buffer_size);
+    case RIDER_ATT_UPDATE_ID_VALUE_HANDLE: {
+        const char *identity = "RCT1:legacy";
+#if RIDER_BOARD_V004 && TCFG_CHARGE_ENABLE
+#if defined(RIDER_FACTORY_V004) && RIDER_FACTORY_V004
+        /* Commissioning is complete only after the normal image boots. */
+        identity = rider_v004_registered() ? "RCT1:factory" : "RCT1:unverified";
+#else
+        uint32_t first;
+        uint16_t count;
+        /* Mount validates capacity, location and size. Never infer layout
+         * from a version or the presence of the history characteristic. */
+        identity = !rider_v004_registered() ? "RCT1:unverified" :
+                   !rider_log_snapshot(&first, &count) ? "RCT1:layout" :
+                   "RCT1:v004:rlog64-v1";
+#endif
+#endif
+        return rider_copy_value((const u8 *)identity, strlen(identity), offset,
+                                buffer, buffer_size);
+    }
     case RIDER_ATT_FIRMWARE_VALUE_HANDLE:
         return rider_copy_value((const u8 *)RIDER_CORE_TEMP_FIRMWARE_VERSION,
                                 strlen(RIDER_CORE_TEMP_FIRMWARE_VERSION), offset,
@@ -707,8 +683,10 @@ static int rider_att_write_callback(hci_con_handle_t connection_handle,
     u16 mode = GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION;
     u16 ccc;
 
-    rider_log_att_payload("write", connection_handle, att_handle,
-                          transaction_mode, offset, buffer, buffer_size);
+    if (att_handle != RIDER_ATT_HISTORY_VALUE_HANDLE) {
+        rider_log_att_payload("write", connection_handle, att_handle,
+                              transaction_mode, offset, buffer, buffer_size);
+    }
     if (!connection_handle || !peer) {
         return RIDER_ATT_UNLIKELY_ERROR;
     }
@@ -719,6 +697,9 @@ static int rider_att_write_callback(hci_con_handle_t connection_handle,
         return RIDER_ATT_INVALID_OFFSET;
     }
     switch (att_handle) {
+    case RIDER_ATT_HISTORY_VALUE_HANDLE:
+        return rider_history_write(connection_handle, buffer, buffer_size,
+                                   sys_timer_get_ms(), rider_power_key_short_count());
     case RIDER_ATT_CORE_CONTROL_POINT_VALUE_HANDLE:
         return rider_handle_control_point(peer, buffer, buffer_size);
 #if RCSP_BTMATE_EN
@@ -802,6 +783,7 @@ static int rider_att_write_callback(hci_con_handle_t connection_handle,
 static void rider_close_peer(rider_peer_t *peer)
 {
     if (peer && peer->handle) {
+        rider_history_close(peer->handle);
         rider_heart_rate_release(peer->handle);
 #if RCSP_BTMATE_EN
         if (rider_rcsp_owner == peer->handle) {

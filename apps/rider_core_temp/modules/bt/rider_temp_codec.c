@@ -145,7 +145,7 @@ static int16_t rider_debug_temperature(uint8_t valid, int16_t value)
 uint16_t rider_encode_debug_snapshot_frame(
     uint8_t *frame, uint16_t frame_size,
     const rider_temperature_snapshot_t *snapshot,
-    int16_t published_core_centi)
+    int16_t published_core_centi, const rider_debug_diagnostics_t *diag)
 {
     uint8_t flags = 0;
     int16_t sensor_centi;
@@ -161,9 +161,6 @@ uint16_t rider_encode_debug_snapshot_frame(
     uint8_t sensor_status = RIDER_TEMP_STATUS_NO_DEVICE;
     uint8_t temperature_state = RIDER_TEMP_STATE_NO_DEVICE;
     uint8_t core_state = RIDER_CORE_STATE_EMPTY;
-    uint8_t freshness = RIDER_TEMP_FRESHNESS_UNAVAILABLE;
-    uint8_t confidence = 0;
-    uint8_t model_mode = RIDER_CORE_MODEL_SKIN_ONLY;
     uint8_t model_version = RIDER_CORE_TEMP_MODEL_VERSION;
     uint8_t heart_rate = 0;
     uint8_t heart_rate_used = 0;
@@ -196,9 +193,6 @@ uint16_t rider_encode_debug_snapshot_frame(
         sensor_status = snapshot->sensor_status;
         temperature_state = snapshot->temperature_state;
         core_state = snapshot->core_state;
-        freshness = snapshot->data_freshness;
-        confidence = snapshot->confidence;
-        model_mode = snapshot->model_mode;
         model_version = snapshot->model_version;
         heart_rate = snapshot->heart_rate_valid ? snapshot->heart_rate : 0;
         heart_rate_used = snapshot->heart_rate_used ? 1 : 0;
@@ -253,18 +247,12 @@ uint16_t rider_encode_debug_snapshot_frame(
     frame[33] = sensor_status;
     frame[34] = temperature_state;
     frame[35] = core_state;
-    /* v2：36..38 改为 M601 总线诊断（无串口时用 App/nRF 抓 hex 排障） */
-    {
-        rider_m601_diag_t m601_diag = {0};
-
-        rider_temp_copy_m601_diag(&m601_diag);
-        frame[36] = m601_diag.bus_flags;
-        frame[37] = m601_diag.fail_phase;
-        frame[38] = m601_diag.fail_streak;
-        (void)freshness;
-        (void)confidence;
-        (void)model_mode;
-    }
+    /* Keep the v2 M601 bits independent of the optional charge report. */
+    frame[36] = diag ? (diag->m601.bus_flags & (RIDER_M601_BUS_FLAG_PRESENCE |
+                                                RIDER_M601_BUS_FLAG_DQ_IDLE_HI)) |
+                       (diag->charge << 4) : 0;
+    frame[37] = diag ? diag->m601.fail_phase : 0;
+    frame[38] = diag ? diag->m601.fail_streak : 0;
     frame[39] = model_version;
     frame[40] = heart_rate_used;
     return RIDER_TEMP_CODEC_DEBUG_FRAME_SIZE;

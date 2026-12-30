@@ -4,6 +4,11 @@
 
 #include "system/includes.h"
 #include "asm/power/p33.h"
+#include "asm/adc_api.h"
+#if TCFG_CHARGE_ENABLE
+#include "asm/charge.h"
+#include "asm/efuse.h"
+#endif
 #include "norflash.h"
 #include "user_cfg.h"
 #include "usb/otg.h"
@@ -16,6 +21,46 @@ void usb1_iomode(u32 enable);
 #define LOG_ERROR_ENABLE
 #define LOG_INFO_ENABLE
 #include "debug.h"
+
+#if RIDER_BATTERY_FULL_MV <= RIDER_BATTERY_EMPTY_MV
+#error "Rider battery full voltage must be above empty voltage"
+#endif
+
+/** 读 VBAT 毫伏：AC632N AD_CH_VBAT 为 1/4 分压。 */
+static u32 rider_get_battery_mv(void)
+{
+    return adc_get_voltage(AD_CH_VBAT) * 4;
+}
+
+/** Estimate Battery Level (0x2A19) using board-specific voltage endpoints. */
+static u8 rider_battery_percent_from_mv(u32 battery_mv)
+{
+    u32 span_mv = RIDER_BATTERY_FULL_MV - RIDER_BATTERY_EMPTY_MV;
+
+#if RIDER_BOARD_V004
+    if (battery_mv < RIDER_BATTERY_EMPTY_MV) {
+        return 0;
+    }
+    if (battery_mv < RIDER_BATTERY_FULL_MV) {
+        return 1 + (battery_mv - RIDER_BATTERY_EMPTY_MV) * 99 / span_mv;
+    }
+    return 100;
+#else
+    if (battery_mv <= RIDER_BATTERY_EMPTY_MV) {
+        return 0;
+    }
+    if (battery_mv >= RIDER_BATTERY_FULL_MV) {
+        return 100;
+    }
+    return (u8)(((battery_mv - RIDER_BATTERY_EMPTY_MV) * 100 + span_mv / 2) /
+                span_mv);
+#endif
+}
+
+uint8_t rider_get_battery_level(void)
+{
+    return rider_battery_percent_from_mv(rider_get_battery_mv());
+}
 
 /** Keep the board in the clock/power mode required by BLE and 1-Wire timing. */
 const struct low_power_param power_param = {
@@ -39,9 +84,132 @@ UART0_PLATFORM_DATA_BEGIN(uart0_data)
 UART0_PLATFORM_DATA_END()
 #endif
 
-/* The target has no runtime device peripheral, but the SDK still expects the
- * board device section to exist. */
+#if TCFG_CHARGE_ENABLE
+static const struct charge_platform_data rider_charge_data = {
+    .charge_en = 1,
+    .charge_poweron_en = TCFG_CHARGE_POWERON_ENABLE,
+    .charge_full_V = TCFG_CHARGE_FULL_V,
+    .charge_full_mA = TCFG_CHARGE_FULL_MA,
+    .charge_mA = TCFG_CHARGE_MA,
+    .ldo5v_on_filter = 50,
+    .ldo5v_off_filter = 1,   /* nonzero also reports the invalid-input KEEP state */
+    .ldo5v_keep_filter = 20,
+    .ldo5v_pulldown_lvl = CHARGE_PULLDOWN_200K,
+    .ldo5v_pulldown_en = 1,
+    .ldo5v_pulldown_keep = 1,
+};
+static u8 rider_charge_listening;
+static u8 rider_charge_full_latched;
+/* The app owns transitions. BLE and the LEDs read the same byte without
+ * accessing charger registers or interpreting USB presence as charging. */
+static volatile u8 rider_charge_state = RIDER_CHARGE_UNPLUGGED;
+
+enum rider_charge_state rider_board_charge_state(void)
+{
+    return rider_charge_state;
+}
+
+/* BD19 charge_config() falls back on missing trim and clamps a negative
+ * register selection to zero. Neither case realizes the calibrated offset. */
+static u8 rider_charge_trim_allows_start(void)
+{
+    const u16 trim = get_vbat_trim();
+    const u8 offset = CHARGE_FULL_V_4222 - TCFG_CHARGE_FULL_V;
+
+    if (trim >= 0xf) {
+        log_error("charger disabled: invalid VBAT trim 0x%x\n", (unsigned)trim);
+        return 0;
+    }
+    if (trim < offset) {
+        log_error("charger disabled: VBAT trim %u cannot drop %u steps\n",
+                  (unsigned)trim, (unsigned)offset);
+        return 0;
+    }
+    return 1;
+}
+
+/* BD19 charge_close() keeps CHARGE_EN set while a valid input is attached. */
+static void rider_charge_stop(enum rider_charge_state state)
+{
+    CHARGE_EN(0);
+    charge_close();
+    rider_charge_state = state;
+}
+
+void rider_board_charge_events(u8 enable)
+{
+    rider_charge_listening = enable;
+    set_charge_event_flag(enable);
+    if (!enable) {
+        rider_charge_stop(RIDER_CHARGE_UNPLUGGED);
+    }
+}
+
+void rider_board_charge_event(u8 event)
+{
+    if (!rider_charge_listening) {
+        return;
+    }
+    switch (event) {
+    case CHARGE_EVENT_LDO5V_IN:
+        if (!get_lvcmp_det()) {
+            rider_charge_stop(RIDER_CHARGE_INPUT_FAULT);
+        } else if (rider_charge_full_latched) {
+            /* KEEP may have interrupted a full indication. Only OFF rearms. */
+            rider_charge_state = RIDER_CHARGE_FULL;
+        } else if (!rider_charge_trim_allows_start()) {
+            rider_charge_stop(RIDER_CHARGE_BLOCKED);
+        } else {
+            charge_start();
+            if (!IS_CHARGE_EN()) {
+                rider_charge_stop(RIDER_CHARGE_BLOCKED);
+                break;
+            }
+            rider_charge_state = RIDER_CHARGE_ACTIVE;
+            /* Also check an already-full cell with no new comparator edge. */
+            if (CHARGE_FULL_FLAG_GET()) {
+                charge_wakeup_isr();
+            }
+        }
+        break;
+    case CHARGE_EVENT_CHARGE_FULL:
+        if (rider_charge_state == RIDER_CHARGE_ACTIVE) {
+            rider_charge_full_latched = 1;
+            rider_charge_stop(RIDER_CHARGE_FULL);
+        }
+        break;
+    case CHARGE_EVENT_LDO5V_OFF:
+        rider_charge_full_latched = 0;
+        rider_charge_stop(RIDER_CHARGE_UNPLUGGED);
+        break;
+    case CHARGE_EVENT_LDO5V_KEEP:
+        rider_charge_stop(RIDER_CHARGE_INPUT_FAULT);
+        break;
+    case CHARGE_EVENT_CHARGE_CLOSE:
+        /* The SDK queues CLOSE even for our own FULL/OFF/KEEP stops. A
+         * delayed echo must not erase their cause or a subsequent start. */
+        if (rider_charge_state == RIDER_CHARGE_ACTIVE && !IS_CHARGE_EN()) {
+            rider_charge_state = RIDER_CHARGE_BLOCKED;
+        }
+        break;
+    }
+    log_info("charger event=%u state=%u\n", (unsigned)event, (unsigned)rider_charge_state);
+}
+
+static void rider_charge_wakeup(u8 index, u8 gpio, u8 edge)
+{
+    if (gpio == IO_CHGFL_DET) {
+        charge_wakeup_isr();
+    } else if (gpio == IO_LDOIN_DET || gpio == IO_VBTCH_DET) {
+        ldoin_wakeup_isr();
+    }
+}
+#endif
+
 REGISTER_DEVICES(device_table) = {
+#if TCFG_CHARGE_ENABLE
+    {"charge", &charge_dev_ops, (void *)&rider_charge_data},
+#endif
 };
 
 /** Initialise the optional debug UART without enabling any other peripheral. */
@@ -158,13 +326,33 @@ static const struct port_wakeup rider_power_key_wakeup = {
     .iomap              = RIDER_BOARD_POWER_KEY_PORT,
 };
 
+#if TCFG_CHARGE_ENABLE
+static const struct port_wakeup rider_charge_full_wakeup = {
+    .edge = RISING_EDGE, .filter = PORT_FLT_16ms, .iomap = IO_CHGFL_DET,
+};
+static const struct port_wakeup rider_vbat_wakeup = {
+    .edge = BOTH_EDGE, .both_edge = 1, .filter = PORT_FLT_16ms, .iomap = IO_VBTCH_DET,
+};
+static const struct port_wakeup rider_ldoin_wakeup = {
+    .edge = BOTH_EDGE, .both_edge = 1, .filter = PORT_FLT_16ms, .iomap = IO_LDOIN_DET,
+};
+#endif
+
 const struct wakeup_param wk_param = {
+#if TCFG_CHARGE_ENABLE
+    .aport[0] = &rider_charge_full_wakeup,
+    .aport[1] = &rider_vbat_wakeup,
+    .aport[2] = &rider_ldoin_wakeup,
+#endif
     .port[RIDER_BOARD_POWER_KEY_WAKEUP_INDEX] = &rider_power_key_wakeup,
 };
 
 /** 软关机前整理 GPIO，不触碰 PB7 温感所有权。 */
 void board_set_soft_poweroff(void)
 {
+#if RIDER_BOARD_V004
+    CHARGE_EN(0);
+#endif
     rider_close_gpio();
 }
 
@@ -194,17 +382,30 @@ void board_power_init(void)
                        board_set_soft_poweroff);
     power_keep_dacvdd_en(0);
     power_wakeup_init(&wk_param);
+#if TCFG_CHARGE_ENABLE
+    aport_edge_wkup_set_callback(rider_charge_wakeup);
+#endif
 }
 
 /** Run the minimum AC632N board bring-up sequence and load Rider identity. */
 void board_init(void)
 {
+#if RIDER_BOARD_V004
+    CHARGE_EN(0);
+#endif
     board_power_init();
     adc_vbg_init();
     adc_init();
     cfg_file_parse(0);
     devices_init();
+#if RIDER_BOARD_V004
+    /* adc_init() arms BD19's low-VBAT override. Start on LDO while USB
+     * detection settles or the cell is below the DCDC operating range. */
+    power_set_mode(get_charge_online_flag() || adc_get_voltage(AD_CH_VBAT) * 4 <= 2400
+                   ? PWR_LDO15 : TCFG_LOWPOWER_POWER_SEL);
+#else
     power_set_mode(TCFG_LOWPOWER_POWER_SEL);
+#endif
 #if TCFG_UART0_ENABLE
     if (uart0_data.rx_pin < IO_MAX_NUM) {
         gpio_set_die(uart0_data.rx_pin, 1);

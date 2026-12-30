@@ -296,38 +296,30 @@
 //*********************************************************************************//
 //                                  充电参数配置                                   //
 //*********************************************************************************//
-//是否支持芯片内置充电
-#define TCFG_CHARGE_ENABLE					DISABLE_THIS_MOUDLE
+// Earlier Rider boards use an external charger.
+#ifndef RIDER_BOARD_V004
+#define RIDER_BOARD_V004 0
+#endif
+#define TCFG_CHARGE_ENABLE                  RIDER_BOARD_V004
 //是否支持开机充电
-#define TCFG_CHARGE_POWERON_ENABLE			DISABLE
+#define TCFG_CHARGE_POWERON_ENABLE          TCFG_CHARGE_ENABLE
 //是否支持拔出充电自动开机功能
 #define TCFG_CHARGE_OFF_POWERON_NE			DISABLE
 //是否支持lighting握手协议
 #define TCFG_HANDSHAKE_ENABLE               DISABLE
 #define TCFG_HANDSHAKE_IO_DATA1             IO_PORTB_02//握手IO靠近lighting座子中间的
 #define TCFG_HANDSHAKE_IO_DATA2             NO_CONFIG_PORT// PB7 reserved for M601 1-Wire
-/*
-充电截止电压可选配置：
-    CHARGE_FULL_V_3962  CHARGE_FULL_V_4002  CHARGE_FULL_V_4044  CHARGE_FULL_V_4086
-    CHARGE_FULL_V_4130  CHARGE_FULL_V_4175  CHARGE_FULL_V_4222  CHARGE_FULL_V_4270
-    CHARGE_FULL_V_4308  CHARGE_FULL_V_4349  CHARGE_FULL_V_4391  CHARGE_FULL_V_4434
-    CHARGE_FULL_V_4472  CHARGE_FULL_V_4517  CHARGE_FULL_V_4564  CHARGE_FULL_V_4611
-*/
-#define TCFG_CHARGE_FULL_V					CHARGE_FULL_V_4222
-/*
-充电截止电流可选配置：
-    CHARGE_FULL_mA_2	CHARGE_FULL_mA_5	CHARGE_FULL_mA_7	 CHARGE_FULL_mA_10
-    CHARGE_FULL_mA_15	CHARGE_FULL_mA_20	CHARGE_FULL_mA_25	 CHARGE_FULL_mA_30
-*/
-#define TCFG_CHARGE_FULL_MA					CHARGE_FULL_mA_10
-/*
-充电电流可选配置：
-    CHARGE_mA_20		CHARGE_mA_30		CHARGE_mA_40		CHARGE_mA_50
-    CHARGE_mA_60		CHARGE_mA_70		CHARGE_mA_80		CHARGE_mA_90
-    CHARGE_mA_100		CHARGE_mA_110		CHARGE_mA_120		CHARGE_mA_140
-    CHARGE_mA_160		CHARGE_mA_180		CHARGE_mA_200		CHARGE_mA_220
- */
-#define TCFG_CHARGE_MA						CHARGE_mA_50
+/* Select two steps below the factory 4.2 V trim. With no 3 mA termination
+ * setting, 5 mA ends the 30 mA charge cycle earlier. */
+#if RIDER_BOARD_V004
+#define TCFG_CHARGE_FULL_V                  CHARGE_FULL_V_4130
+#define TCFG_CHARGE_FULL_MA                 CHARGE_FULL_mA_5
+#define TCFG_CHARGE_MA                      CHARGE_mA_30
+#else
+#define TCFG_CHARGE_FULL_V                  CHARGE_FULL_V_4222
+#define TCFG_CHARGE_FULL_MA                 CHARGE_FULL_mA_10
+#define TCFG_CHARGE_MA                      CHARGE_mA_50
+#endif
 
 //*********************************************************************************//
 //                                  LED 配置                                       //
@@ -353,8 +345,14 @@
 //*********************************************************************************//
 //                                  低功耗配置                                     //
 //*********************************************************************************//
-//#define TCFG_LOWPOWER_POWER_SEL				PWR_DCDC15
-#define TCFG_LOWPOWER_POWER_SEL				PWR_LDO15                    //电源模式设置，可选DCDC和LDO
+/* Only the revised v0.0.4 has L2 from SW to BTAVDD and the C13 reservoir. */
+#if RIDER_BOARD_V004
+#define TCFG_LOWPOWER_POWER_SEL             PWR_DCDC15
+#define TCFG_VD13_CAP_EN                    1
+#else
+#define TCFG_LOWPOWER_POWER_SEL             PWR_LDO15
+#define TCFG_VD13_CAP_EN                    0
+#endif
 #define TCFG_LOWPOWER_BTOSC_DISABLE			0                            //低功耗模式下BTOSC是否保持
 #define TCFG_LOWPOWER_LOWPOWER_SEL			SLEEP_EN                     //SNIFF状态下芯片是否进入powerdown
 /*强VDDIO等级配置,可选：
@@ -365,7 +363,6 @@
     VDDIOW_VOL_21V    VDDIOW_VOL_24V    VDDIOW_VOL_28V    VDDIOW_VOL_32V*/
 #define TCFG_LOWPOWER_VDDIOW_LEVEL			VDDIOW_VOL_28V               //回到 SDK 默认弱档，3.2V 在现板会 LVD 更密
 #define TCFG_LOWPOWER_OSC_TYPE              OSC_TYPE_LRC
-#define TCFG_VD13_CAP_EN					0//有BT_AVDD引脚电容,可以置1,否则要配0
 
 
 //*********************************************************************************//
@@ -381,13 +378,15 @@
 //                                  系统配置                                         //
 //*********************************************************************************//
 #define TCFG_AUTO_SHUT_DOWN_TIME		          0   //没有蓝牙连接自动关机时间
+#if RIDER_BOARD_V004
+#define RIDER_BATTERY_EMPTY_MV                     2730   // below this reading reports 0%
+#define RIDER_BATTERY_FULL_MV                      4130   // display endpoint for derated CV; safety limit is 4.20 V
+#else
 #define RIDER_BATTERY_EMPTY_MV                     3300   // 3.6V 锂电空电（截止附近）
 #define RIDER_BATTERY_FULL_MV                      4200   // 充电电压 >=4.2V 视为满电
-#if (TCFG_LOWPOWER_POWER_SEL == PWR_DCDC15)
-#define TCFG_SYS_LVD_EN						      1   //dcdc模式电压低于2.4v的时候切为LDO模式，需要开启电量检测
-#else
-#define TCFG_SYS_LVD_EN						      1   //电量检测使能
 #endif
+/* BD19 needs battery monitoring to fall back to LDO at low VBAT. */
+#define TCFG_SYS_LVD_EN                     RIDER_BOARD_V004
 #define TCFG_POWER_ON_NEED_KEY				      0	  //通用按键关闭；KEY1(PA1) 由 modules/power 独占
 #define TCFG_HID_AUTO_SHUTDOWN_TIME              (0 * 60)      //HID无操作自动关机(单位：秒)
 
@@ -397,6 +396,13 @@
 #define TCFG_USER_TWS_ENABLE                      0   //tws功能使能
 #define TCFG_USER_BLE_ENABLE                      1   //BLE功能使能,---使能后,请配置TCFG_BLE_DEMO_SELECT选择DEMO例子
 #define TCFG_USER_EDR_ENABLE                      0   //Rider only exposes BLE
+
+/* BD19 bt_max_pwr_set() 的第 4 项为 BLE，最高 10 档。旧 LDO 板保留原档以限制 TX 峰值。 */
+#if RIDER_BOARD_V004
+#define RIDER_BLE_POWER_LEVEL                     10
+#else
+#define RIDER_BLE_POWER_LEVEL                     6
+#endif
 
 #define USER_SUPPORT_PROFILE_SPP                   0
 #define USER_SUPPORT_PROFILE_HFP                   0
@@ -448,8 +454,6 @@
 // or re-enable a second Bluetooth role when this header is reused.
 #undef TCFG_LOWPOWER_LOWPOWER_SEL
 #define TCFG_LOWPOWER_LOWPOWER_SEL 0
-#undef TCFG_SYS_LVD_EN
-#define TCFG_SYS_LVD_EN 0
 #undef TCFG_USER_EDR_ENABLE
 #define TCFG_USER_EDR_ENABLE 0
 #undef USER_SUPPORT_PROFILE_SPP
@@ -476,8 +480,6 @@
 #define TCFG_TOUCH_KEY_ENABLE DISABLE_THIS_MOUDLE
 #undef TCFG_HANDSHAKE_ENABLE
 #define TCFG_HANDSHAKE_ENABLE DISABLE
-#undef TCFG_CHARGE_ENABLE
-#define TCFG_CHARGE_ENABLE DISABLE_THIS_MOUDLE
 #undef TCFG_AUDIO_ENABLE
 #define TCFG_AUDIO_ENABLE DISABLE_THIS_MOUDLE
 #undef TCFG_PC_ENABLE

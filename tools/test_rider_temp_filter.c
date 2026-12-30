@@ -90,7 +90,7 @@ static void test_trusted_skin_boundary_is_thirty_samples(void)
     assert(output.quality == RIDER_TEMP_QUALITY_GOOD);
 }
 
-/** Leaving 32~40 C after qualification must not revoke continuous contact. */
+/** Leaving the typical band after qualification must not revoke continuous contact. */
 static void test_typical_band_is_not_a_latched_validity_range(void)
 {
     rider_temperature_filter_output_t output;
@@ -103,7 +103,8 @@ static void test_typical_band_is_not_a_latched_validity_range(void)
     assert(output.skin_trusted);
 
     for (; sequence <= RIDER_TEMP_FILTER_TRUSTED_SAMPLES + 8; ++sequence) {
-        output = feed(sequence, 4100, 1, RIDER_TEMP_STATUS_OK);
+        output = feed(sequence, RIDER_TEMP_FILTER_TYPICAL_MAX_CENTI + 1,
+                      1, RIDER_TEMP_STATUS_OK);
     }
     assert(output.valid);
     assert(output.skin_trusted);

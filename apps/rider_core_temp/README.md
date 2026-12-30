@@ -1,10 +1,14 @@
 # Rider CoreTemp 固件
 
+[项目首页](../../README.md) · [Linux 构建与离线打包](../../docs/build.md) · [板级脚位](docs/BOARD_PINOUT.md) · [BLE 协议](docs/BLE_PROTOCOL.md) · [串口调试](DEBUG.md) · [算法记录](../../docs/algorithm.md)
+
+当前穿戴板使用 `v004`。在 [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) 的成功运行中下载 `rider-core-temp-firmware-v004`。本地构建时在 Linux x86_64 安装[工具链与依赖](../../docs/build.md#固件)，从仓库根目录运行 `./scripts/build-firmware.sh`，在 `dist/firmware/` 取 ELF、FW、UFW 和 SHA-256 清单。先核对板型。SDK 默认目标仍用于旧 LDO 板。
+
 ## 模块职责
 
-`apps/rider_core_temp` 是 AC632N（bd19）上的独立 BLE 外设应用。它只负责 Rider CoreTemp 产品的应用编排、CORE 兼容 GATT 协议、M601 温度传感器适配和产品级板卡配置；不复用 `apps/spp_and_le` 的产品源文件，也不把产品协议放入 `apps/common` 或 `cpu/bd19`。
+`apps/rider_core_temp` 是 AC632N（bd19）上的独立 BLE 外设应用。它只负责 Rider CoreTemp 产品的应用编排、CORE 兼容 GATT 协议、M601 温度传感器适配和产品级板卡配置；产品协议不得放入 `apps/common` 或 `cpu/bd19`。
 
-设备名固定为 `ICXL-RTemp`，只启用 BLE 外设角色：经典蓝牙、SPP、BLE Client、USB、音频、充电和演示按键逻辑均关闭。为兼容标准体温码表和 DURA/COROS，主广播同时包含 Flags、Core 128-bit Service UUID 和 Health Thermometer `0x1809`；主动扫描响应包含 `0x1809`、完整设备名和有效时的 Manufacturer Data。码表作为 BLE Central 会在扫描后自动连接、发现其支持的 GATT UUID，并按标准流程读取/打开 CCCD；固件不要求用户手工操作。CORE-aware 码表可从 `0x2101` 一次取得 Skin 与 Core，标准-only 码表可从 `0x1809/0x2A1C` 取得 Core。连接阶段必须按 GATT UUID 发现服务，不依赖广播名称或服务序号。CORE 的公开 GATT 特征安全权限为 None；Security Manager 只被动响应 Central 发起的无输入/无输出 Just Works，不主动发起配对、不要求 PIN 或人工确认。
+设备名固定为 `ICXL-RTemp`，只启用 BLE 外设角色：经典蓝牙、SPP、BLE Client、运行态 USB、音频和演示按键逻辑均关闭。旧板固件关闭片内充电，v0.0.4 固件启用 AC6321A4 片内充电。为兼容标准体温码表和 DURA/COROS，主广播同时包含 Flags、Core 128-bit Service UUID 和 Health Thermometer `0x1809`；主动扫描响应包含 `0x1809`、完整设备名和有效时的 Manufacturer Data。码表作为 BLE Central 会在扫描后自动连接、发现其支持的 GATT UUID，并按标准流程读取/打开 CCCD；固件不要求用户手工操作。CORE-aware 码表可从 `0x2101` 一次取得 Skin 与 Core，标准-only 码表可从 `0x1809/0x2A1C` 取得 Core。连接阶段必须按 GATT UUID 发现服务，不依赖广播名称或服务序号。CORE 的公开 GATT 特征安全权限为 None；Security Manager 只被动响应 Central 发起的无输入/无输出 Just Works，不主动发起配对、不要求 PIN 或人工确认。
 
 [DURA 心率接入、协议映射与真机验收](docs/BLE_PROTOCOL.md#dura-心率接入)。在既有 VERTIX 2S → DURA 心率链路上，DURA 经控制点写入 Rider。手机可同时连接并订阅原调试特征。
 
@@ -18,6 +22,7 @@ apps/rider_core_temp/
   modules/bt/                        BLE 生命周期、GATT profile 和温度字节编码
   modules/diag/                      AC632N 板载 LED/按键诊断
   modules/power/                     电源键与指示灯状态机
+  modules/log/                       5 秒采样、定长编码和 Flash 循环存储
   modules/main/                      温度采样调度与应用编排
   modules/system/                    产品身份和用户配置钩子
   modules/temp/                      PB7/M601 采集、滤波、外部心率管理和核心温度估算
@@ -29,13 +34,32 @@ apps/rider_core_temp/
 
 ## 穿戴板打样
 
-当前打样版为 v0.0.3-SL。紧凑板保留电源键、顺络 C6807751 陶瓷天线和贴肤式 M601 探头，侧面 USB-C 可直接为 28 mAh 电池充电。[硬件说明](hardware/README.md)
+现有样板为 v0.0.5。v0.0.6 是待实测的布局和射频改版，沿用 v0.0.5 的 BOM、主控引脚、DC/DC、片内充电、USB 烧录和下文的 `v004` 固件。v0.0.3-SL 使用外置充电芯片。制造文件须按板号成套选用。
 
 | 用途 | 文件 |
 |---|---|
-| PCB 打板与贴片 | 按 [EDA 协作规则](hardware/README.md#eda-协作)打开 Kay Team 的 Rider CoreTemp 全在线工程。核对打样文档 `PCB v0.0.3-SL` 及 ANT1 的顺络料号 C6807751，再导出 Gerber、BOM 和贴片坐标。 |
-| v0.0.3 外壳打样 | [外壳打印包](hardware/mechanical/v0.0.3/Rider-v0.0.3-print.zip) · [装配图集（PDF）](hardware/mechanical/v0.0.3/Rider-CoreTemp-v0.0.3-装配图集.pdf) · [M601 铜片贴肤装配说明](hardware/README.md#v003-紧凑充电版) |
-| 旧版打样与采购记录 | [v0.0.2 硬件资料](hardware/README.md#v002-打样与装配记录) |
+| v0.0.6 制板与贴片 | [新版制造文件与首件验收](../../hardware/pcb/v0.0.6/README.md)。ANT1 顶面 180°，R6 改到底面，必须使用同版 CPL。 |
+| v0.0.5 制板与贴片 | [国产器件版打样文件与验收要求](../../hardware/README.md#v005-国产器件版)。J2 用首韩 C53282234，首件先不焊 BT1。 |
+| v0.0.4 制板与贴片 | [硬件说明及制造文件](../../hardware/README.md#v004-片内充电与-usb-烧录)。R11 随板贴装，首件先不焊 BT1。 |
+| v0.0.3 外壳打样 | [外壳打印包](../../hardware/enclosure/v0.0.3/Rider-v0.0.3-print.zip) · [装配图集（PDF）](../../hardware/enclosure/v0.0.3/Rider-CoreTemp-v0.0.3-装配图集.pdf) · [M601 铜片贴肤装配说明](../../hardware/README.md#v003-紧凑充电版) |
+| 旧版打样与采购记录 | [v0.0.2 硬件资料](../../hardware/README.md#v002-打样与装配记录) |
+
+## v0.0.4 固件
+
+0.4.0 沿用 0.3.1-rc.1 的 `v004` 板型。根据杰理 [BD19 发射功率表](../../include_lib/btctrler/btcontroller_modules.h#L193-L211)，`bt_max_pwr_set()` 的第四个参数控制 BLE。片内充电板的 `RIDER_BLE_POWER_LEVEL` 从 6 档调到最高 10 档（SDK 参考值从 −0.79 到 +8.04 dBm）。旧 LDO 板保留 6 档。实际辐射功率、连接距离和峰值电流需在整机上验证。
+
+只需链接 ELF 时，在装有 `/opt/jieli` 工具链的 OrbStack 环境选择所需配置。两条命令各自在 `apps/rider_core_temp/board/bd19/build/<配置名>/` 下生成 `rider-<配置名>.elf`，不会执行下载脚本、打包 OTA 或覆盖默认固件。
+
+```sh
+orb -m jieli make -C apps/rider_core_temp/board/bd19 -j8 RIDER_PROFILE=v004 all
+orb -m jieli make -C apps/rider_core_temp/board/bd19 -j8 RIDER_PROFILE=v004-bench all
+```
+
+新版 `v004` 和 `v004-bench` 仅用于已装 L2、C13 的 DC/DC 版。两者启用 `PWR_DCDC15` 和 BTAVDD 外接电容配置。插线或 VBAT ≤ 2.4 V 时先以 LDO 启动，USB 插拔由 BD19 充电驱动切换模式。运行中每秒调用 SDK 低压检查，低于 2.4 V 回退至 LDO。2.73 V 仍为电量显示的空电阈值。旧板默认构建保持 LDO。
+
+普通 `v004` 固件默认启用片内充电。`v004-bench` 保留供既有台架流程使用，两者的充电配置相同。固件请求低压 20 mA 档、恒流 30 mA、恒压 4.130 V 档、5 mA 截止。30 mA 的 1/10 为 3 mA，芯片相邻两档为 2 mA 和 5 mA，v0.0.4 选择较早结束充电的 5 mA。SDK 的低压档不能保证芯片自主预充也限于 20 mA。实际电池上限、R11 装配与放行条件见[硬件说明](../../hardware/README.md)。
+
+v0.0.4 固件检测到有效 USB 输入后检查芯片出厂 VBAT 校准码。4.130 V 档比 4.2 V 校准参考低两档，码值 0、1 不足以降两档，0xF 表示缺少校准，以上情况均记录原因并禁止充电。2 是可通过此检查的最低码值。通过校准码检查后仍需实测电池端电压。充满后关闭并保持到检测到拔线，输入无法维持或进入软关机时也关闭。验证冷启动已插线、运行中插拔、充满持续插线和软关机后重新插线，以电流表和电池端电压测量判定。当前未做这些实物验证。
 
 ## 新板脚位（产品已定）
 
@@ -46,7 +70,7 @@ apps/rider_core_temp/
 | 温感 M601/GTM601 | **PB7** | 与旧板相同，1-Wire 独占 |
 | SW1 / KEY1（唯一电源键） | **PA1** | 承接旧 PB3；`wk_param.port[1]` 同步 |
 | 红灯 / 电源指示 | **PA7** | 诊断红灯与电源灯同脚，继续电源仲裁 |
-| 温度灯（本机实装绿色） | **PA8** | 传感器/温度诊断，板级配置名为 BLUE |
+| 温度灯 / 充满指示 | **PA8** | v0.0.5、v0.0.6 为蓝色，部分样机为绿色 |
 | 调试 UART0 TX | **PA0** | 芯片夹调试输出，115200 8N1 |
 | USB DP/DN | 不改 | 保持关闭配置下的原有处理 |
 
@@ -70,7 +94,11 @@ J12（跳线接到 MCU GPIO）
 KEY1=PA1（低电平有效，内部上拉；旧板为 PB3）
   -> board_ac632n_rider.c: GPIO 电平、wk_param.port[1] 唤醒结果
   -> rider_power_key.c: 开机确认、运行按键、软关机前置清理
-  -> PA7 红灯（高电平点亮）: 电源提示/按键反馈，结束后交还 BLE/诊断
+  -> PA7 红灯（高电平点亮）: 电源提示/按键反馈，结束后交还充电或 BLE 指示
+
+片内充电事件 -> board_ac632n_rider.c -> rider_board_charge_state()
+  -> rider_board_diag.c: PA7/PA8 充电提示
+  -> core_temp_gatt.c -> rider_temp_codec.c: 0x2111 偏移 36 高四位
 ```
 
 应用启动后先清空传感器/估算器状态，再初始化 BLE common 和静态 GATT profile，避免重启时用上一会话快照构造广播；随后维持温度调度。M601 每个采样周期先发 `0xCC 0x44`，等待 15 ms，再发 `0xCC 0xBE` 读取 9 字节 scratchpad。一次转换或读取失败只发布无效快照，不阻塞 BLE 任务。
@@ -98,7 +126,15 @@ PB3/PB5 是旧 DevKit 映射的电源接口。若需要变更电源 GPIO，必�
 
 ## 两盏状态灯与电源键
 
-当前穿戴板的红灯接 PA7，第二盏温度灯接 PA8。板级配置将 PA8 称为 BLUE，装配为绿灯时它显示同一套温度状态。旧 DevKit 的 J12 跳线不能直接套用在穿戴板上。
+穿戴板的红灯接 PA7，第二盏灯接 PA8。插线时采用 [Shokz 红蓝灯](https://shokz.com/blogs/news/how-to-read-the-led-indicator-on-your-sportz-titanium-headphones)和 [Garmin 红绿灯](https://www8.garmin.com/manuals/webhelp/pro70/EN-US/GUID-A2E02D40-8B5F-4746-A63B-7BB764F0A180.html)常用的单灯常亮提示。灯色由实装器件决定。
+
+| 片内充电板插线状态 | PA7 红灯 | PA8 第二盏灯 |
+|---|---|---|
+| 充电中 | 常亮 | 灭 |
+| 充满后仍插线 | 灭 | 常亮 |
+| 输入异常、校准不通过或充电未能保持使能 | 亮 200 ms、灭 200 ms | 灭 |
+
+电源键提示优先。插线时两灯暂停显示 BLE、温度和传感器故障，采样及 BLE 上报继续。拔线后恢复下表。外置充电旧板始终使用下表。
 
 | 状态 | 表现 |
 |---|---|
@@ -110,7 +146,7 @@ PB3/PB5 是旧 DevKit 映射的电源接口。若需要变更电源 GPIO，必�
 
 三闪提示先留出 100 ms 暗相，再以亮 100 ms、灭 100 ms 为一拍。两盏灯独立显示。两灯都熄灭可以表示已连接、估算正常且提示结束，详见[脚位与验证](docs/BOARD_PINOUT.md)。
 
-KEY1（PA1）低电平有效。用按键唤醒时持续按住 2 秒才确认开机，红灯随后亮约 2 秒。运行中短按仅在按住时点亮红灯；长按约 2 秒进入原关机三闪，随后软关机。电源键占用 PA7 期间，BLE 提示暂停，PA8 继续显示温度状态。
+KEY1（PA1）低电平有效。用按键唤醒时持续按住 2 秒才确认开机，红灯随后亮约 2 秒。运行中短按仅在按住时点亮红灯。长按约 2 秒进入原关机三闪，随后软关机。电源键占用 PA7 期间，插线时 PA8 熄灭，未插线时 PA8 继续显示温度状态。
 
 ## BLE 服务和句柄
 
@@ -127,6 +163,7 @@ profile 使用 `include/core_temp_profile.h` 中的静态 ATT 数据，所有多
 | Device Information / Manufacturer Name | `0x180A` / `0x2A29` | Read | `0x001F` | - |
 | Device Information / Model Number | `0x180A` / `0x2A24` | Read | `0x0021` | - |
 | Device Information / Firmware Revision | `0x180A` / `0x2A26` | Read | `0x0023` | - |
+| [升级兼容性](docs/BLE_PROTOCOL.md#升级兼容性) | `2130` / `2131`（完整私有 UUID） | Read | `0x0033` | - |
 | Rider Debug Snapshot Service | `00002110-5B1E-4347-B07C-97B514DAE121` | service | - | - |
 | Rider Debug Snapshot | `00002111-5B1E-4347-B07C-97B514DAE121` | Read, Notify | `0x0026` | `0x0027` |
 
@@ -153,21 +190,35 @@ profile 使用 `include/core_temp_profile.h` 中的静态 ATT 数据，所有多
 | 28 | 2 | contact_samples，uint16 LE |
 | 30 | 1 | typical_samples |
 | 31 | 1 | heart_rate |
-| 32..40 | 9 | quality、sensor_status、temperature_state、core_state、m601_bus_flags、m601_fail_phase、m601_fail_streak、model_version、heart_rate_used |
+| 32..35 | 4 | quality、sensor_status、temperature_state、core_state |
+| 36 | 1 | [充电状态](docs/BLE_PROTOCOL.md#充电状态) 占高四位，M601 总线标志占最低两位 |
+| 37..40 | 4 | m601_fail_phase、m601_fail_streak、model_version、heart_rate_used |
 
 温度字段当前值无效时统一为 `0x7FFF`；`core_estimate_centi` 保留算法候选，`published_core_centi` 由板级 `RIDER_CORE_TEMP_PUBLISH_MODE` 决定，便于记录实验值而不污染兼容 CORE 特征。服务 UUID 不放进现有 31 字节广播，Central 应按设备名连接后按 UUID 发现服务。
 
 ## Flutter 配套 / 调试 App
 
-配套 App 工程位于 [`flutter/icxl_rtemp_companion`](../../flutter/icxl_rtemp_companion/)。扫描设备名 `ICXL-RTemp`，连上后先抬 MTU 再订阅 `0x2111`，展示传感器/按键/电量状态、三条温度曲线（原始 / 滤波皮温 / 核心）并支持 CSV 导出。协议细节以 [`docs/BLE_PROTOCOL.md`](docs/BLE_PROTOCOL.md) 为准。App 只解码协议字段，不重新实现温度滤波或 Core 算法。
+配套 App 工程位于 [`mobile`](../../mobile/)。扫描设备名 `ICXL-RTemp`，连上后先抬 MTU 再订阅 `0x2111`，展示传感器和电量状态、三条温度曲线（原始 / 滤波皮温 / 核心）并支持 CSV 导出。协议细节以 [`docs/BLE_PROTOCOL.md`](docs/BLE_PROTOCOL.md) 为准。App 只解码协议字段，不重新实现温度滤波或 Core 算法。
+
+### 设备循环日志
+
+从 0.5.0 开始，无需手机连接，设备每 5 秒记录一次皮温、已发布核心估值、心率、电量、充电状态和区间内的电源键事件。关机时如还有未写出的按键，额外写最后一条。温度无效和未收到心率都保留缺失信息。使用 [App 1.3.0](../../mobile/README.md#设备日志导出) 可以还原 CSV。读写契约见[设备循环日志](docs/BLE_PROTOCOL.md#设备循环日志)。
+
+AC6321A4 使用 512 KiB Flash。单备份打包配置将 VM 下限设为 72 KiB，保留 RCSP 升级所需的至少 68 KiB。独立 `RLOG` 为 64 KiB，当前打包范围为 `[0x6e000, 0x7e000)`。固件必须先从 SDK 取得同名分区并核对地址、长度和容量，检查失败时禁用日志。旧布局的 EXIF 和 BTIF 地址会变化，首次迁移要验证有线恢复、设备身份和升级兼容性，不能凭分区空间检查认定 OTA 已可用。
+
+16 个 4 KiB 扇区各有 16 字节头、100 字节提交位图和 796 个 5 字节槽。每条记录写入并回读成功后才提交。重启后只恢复连续已提交的记录，遇到未写完的尾部跳至下一扇区。循环覆盖按整扇区淘汰，连续运行通常保留约 16 小时 35 分至 17 小时 41 分的数据，频繁重启、分段和异常掉电会缩短时长。
 
 ### OTA 边界
 
-当前板级 `board_ac632n_rider_global_build_cfg.h` 将 `CONFIG_APP_OTA_ENABLE` 设为 `1`，双备份仍为 `0`。因此 Rider profile 会编译 RCSP `AE00/AE01/AE02` 服务，并通过 `RCSP_BTMATE_EN`、`RCSP_UPDATE_EN` 打开 BLE OTA 命令路径；单备份模式的 `EXIF` 区域由后处理配置生成。升级前仍需使用兼容的 RCSP OTA 客户端，并在硬件上验证认证、文件信息、分块 ACK、校验和重启流程。Flutter 配套 App 当前不做 RCSP OTA；AE00 通道探测与 E1-E7 传输状态机尚未认证，不会发送固件。
+当前板级 `board_ac632n_rider_global_build_cfg.h` 将 `CONFIG_APP_OTA_ENABLE` 设为 `1`，双备份仍为 `0`。Rider profile 编译 RCSP `AE00/AE01/AE02` 服务，通过 `RCSP_BTMATE_EN`、`RCSP_UPDATE_EN` 打开 BLE OTA 命令路径。单备份模式的 `EXIF` 区域由后处理配置生成。
 
-## 0.3.0 骑行核心温度估算
+[配套 App](../../mobile/README.md#在线更新) 支持在线下载、选择本地 `.ufw` 和从系统打开文件。新特征 `2131` 仅报告板型登记及分区状态，设备实际版本仍只读 `2A26`。普通固件只能读取板型登记。旧设备先由维护者[核板和有线登记](../../docs/build.md#首次登记-v004)。升级确认前复读版本、板型和电量，确认后才向杰理 SDK 移交连接。传输完成后重连原设备并读取 `2A26`，与目标版本完全一致才算成功。
 
-产品版本由 `include/rider_core_temp.h` 的 `RIDER_CORE_TEMP_FIRMWARE_VERSION` 定义。当前 Firmware Revision 为 `0.3.0`，诊断帧中的 `model_version` 为 `2`。
+实机仍需验证认证、文件信息、分块 ACK、校验和重启。此前 [0.3.1-rc.1 升级 0.4.0 的实测](../../docs/build.md#ota-实机记录) 在 `0xE1` 查询文件偏移时超时。[0.5.0 的分区布局](../../docs/build.md#flash-分区) 有变化，从更早版本跨越此边界必须有线迁移。
+
+## 0.6.0 骑行核心温度估算
+
+产品版本由 `include/rider_core_temp.h` 的 `RIDER_CORE_TEMP_FIRMWARE_VERSION` 定义。当前 Firmware Revision 为 `0.6.0`，诊断帧中的 `model_version` 为 `2`。本次增加只读升级兼容性特征，沿用 0.5.0 的算法、调试帧和日志分区。
 
 | 阶段 | 实际输出 |
 |---|---|
@@ -181,15 +232,15 @@ V2 依据 [Buller 等 2013 年的逐分钟心率模型](https://pubmed.ncbi.nlm.
 
 `2101` 依 flags 发送有效的皮温、心率等字段，核心无效时发送 `FF 7F`。HTS 的订阅方若已收到有效核心温度，失效时收到一次 IEEE 11073 NaN（成功发送后暂停），读取时也返回 NaN。核心温度及广播不使用皮温替代。BLE Quality & State 的 `0x10/0x20` 反映心率的接收状态；记录用 `core_data_quality` 只在该次有效估算已采用心率时加 16。协议示例、断连操作和检查项见[心率接入说明](docs/BLE_PROTOCOL.md#dura-心率接入)。
 
-Battery Level 始终返回 0–100%。当前板级没有独立 fuel gauge，固件使用 AC632N `AD_CH_VBAT` 电压估算，默认 3.30 V 为 0%、4.20 V 为 100%。阈值位于 `board/bd19/board_ac632n_rider_cfg.h`，需按实际电池和分压校准。
+Battery Level 使用 AC632N 的 `AD_CH_VBAT` 估算。默认旧板沿用 3.30–4.20 V 曲线。v0.0.4 在读数低于 2.73 V 时报告 0%，从 2.73 V 到 4.13 V 之间报告 1–99%，达到 4.13 V 报告 100%。4.13 V 对应片内充电电压档的标称值。电池端实测上限仍为 4.20 V。固件未启用自动低压关机，BLE 电量不能用来代替电池保护。
 
 ## PB7 电气和所有权要求
 
 PB7 (`IO_PORTB_07`) 由 M601 1-Wire 总线独占：
 
-- 传感器 DQ 接 PB7。引脚释放时切为输入并关闭内部上下拉，由外部电阻拉至 VDDIO。穿戴板实装 R3（4.7 kΩ），接线见[硬件装配说明](hardware/README.md)。
+- 传感器 DQ 接 PB7。引脚释放时切为输入并关闭内部上下拉，由外部电阻拉至 VDDIO。穿戴板实装 R3（4.7 kΩ），接线见[硬件装配说明](../../hardware/README.md)。
 - 总线采用开漏式时序，低电平由芯片驱动，释放阶段切换为输入。
-- 板级配置已关闭 ADKEY、IOKEY、触摸键、握手、充电和其他可能占用 PB7 的功能。
+- 板级配置已关闭 ADKEY、IOKEY、触摸键、握手和其他可能占用 PB7 的功能。
 - 禁止在新模块、板级回调或调试代码中再次把 PB7 配置为触摸、握手、按键、LED 或普通输出。
 - 1-Wire 的微秒时序依赖当前关闭低功耗切换；真实硬件上仍需验证上拉电阻、线长、噪声和采样窗口。
 
@@ -211,7 +262,7 @@ PB7 (`IO_PORTB_07`) 由 M601 1-Wire 总线独占：
 
 ## 构建和验证
 
-在仓库根目录执行：
+仅旧板使用下面的 SDK 默认目标，可能调用下载脚本。片内充电板用上文的 [v004 构建命令](#v004-固件)。
 
 ```sh
 make ac632n_rider_core_temp
@@ -245,7 +296,7 @@ CLion 代码索引目标为 `ac632n_rider_core_temp_indexing`，固件链接仍�
 
 禁止：
 
-- 引入 `apps/spp_and_le` 的产品实现来“借用” BLE 生命周期或协议逻辑。
+- 引入其他应用的产品实现来复用 BLE 生命周期或协议逻辑。
 - 在 `apps/common`、`cpu/bd19` 或 CMake 中实现 Rider 业务规则。
 - 用未验证的温度值伪造质量、电量或医疗结论。
 - 在没有 M601 正式 CRC 资料和真实硬件测试的情况下删除校验或宣称时序可靠。

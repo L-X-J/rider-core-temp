@@ -13,11 +13,6 @@ uint32_t sys_timer_get_ms(void)
     return now_ms;
 }
 
-void rider_temp_copy_m601_diag(rider_m601_diag_t *diag)
-{
-    *diag = (rider_m601_diag_t){0};
-}
-
 static void feed(int16_t centi, uint8_t bpm, uint32_t advance_ms)
 {
     rider_temperature_sample_t sample = { ++sequence, centi, 1, RIDER_TEMP_STATUS_OK };
@@ -87,7 +82,7 @@ int main(void)
     assert(s.core_temperature_centi == 3763 && s.core_history_seconds == 600);
     assert(s.core_source_sequence == sequence);
     assert(rider_encode_debug_snapshot_frame(frame, sizeof(frame), &s,
-                                             s.core_temperature_centi) == 41);
+                                             s.core_temperature_centi, NULL) == 41);
     for (i = 18; i < 26; i += 2) {
         assert(frame[i] == 0xff && frame[i + 1] == 0x7f);
     }

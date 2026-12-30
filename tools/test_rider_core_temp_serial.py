@@ -14,7 +14,7 @@ APP_MAIN = ROOT / "apps/rider_core_temp/app_main.c"
 GATT_SOURCE = ROOT / "apps/rider_core_temp/modules/bt/core_temp_gatt.c"
 LOG_CONFIG = ROOT / "apps/rider_core_temp/config/log_config.c"
 MODULE_README = ROOT / "apps/rider_core_temp/README.md"
-ALGORITHM_DOC = ROOT / "doc/ICXL-CoreTemp-Ride/单M601温度算法研究与验证.md"
+ALGORITHM_DOC = ROOT / "docs/algorithm.md"
 GLOBAL_BUILD_CONFIG = (
     ROOT
     / "apps/rider_core_temp/board/bd19/board_ac632n_rider_global_build_cfg.h"

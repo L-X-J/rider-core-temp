@@ -2,6 +2,7 @@
 #include "app_config.h"
 #include "rider_core_temp.h"
 #include "rider_board_diag.h"
+#include "rider_board_power.h"
 
 #define LOG_TAG_CONST       RIDER_BOARD_DIAG
 #define LOG_TAG             "[RIDER_BOARD_DIAG]"
@@ -255,12 +256,28 @@ static void rider_diag_render_temp_on_port(u32 port,
     }
 }
 
-/** 渲染 BLE 红灯、传感器蓝灯状态。 */
+/** 插线时只显示一种电源状态，避免广播、预热和故障灯叠加。 */
 static void rider_diag_render_status(const rider_temperature_snapshot_t *snapshot,
                                      enum rider_ble_state ble_state)
 {
     u8 sensor_fault = snapshot && !snapshot->contact_valid;
     u8 has_green = rider_diag_port_valid(RIDER_BOARD_DIAG_LED2_PORT);
+#if TCFG_CHARGE_ENABLE
+    enum rider_charge_state charge = rider_board_charge_state();
+
+    if (charge != RIDER_CHARGE_UNPLUGGED) {
+        u8 full = charge == RIDER_CHARGE_FULL;
+        u8 fault = charge == RIDER_CHARGE_INPUT_FAULT || charge == RIDER_CHARGE_BLOCKED;
+
+        if (!rider_diag_power_led_override) {
+            rider_diag_led_set(RIDER_BOARD_DIAG_LED1_PORT,
+                               charge == RIDER_CHARGE_ACTIVE ||
+                               (fault && (rider_diag_tick_count % 4) < 2));
+        }
+        rider_diag_led_set(RIDER_BOARD_DIAG_LED3_PORT, full && !rider_diag_power_led_override);
+        return;
+    }
+#endif
 
     rider_diag_leds_off();
 
@@ -304,6 +321,11 @@ static void rider_diag_render_status(const rider_temperature_snapshot_t *snapsho
 /** 将电源/红灯交由电源键状态机独占；其它诊断灯仍可刷新。 */
 void rider_board_diag_power_led_claim(uint8_t on)
 {
+#if TCFG_CHARGE_ENABLE
+    if (!rider_diag_power_led_override && rider_board_charge_state() != RIDER_CHARGE_UNPLUGGED) {
+        rider_diag_led_set(RIDER_BOARD_DIAG_LED3_PORT, 0);
+    }
+#endif
     rider_diag_power_led_override = 1;
     if (!rider_diag_gpio_ready) {
         rider_diag_led_init(RIDER_BOARD_POWER_LED_PORT);
@@ -372,7 +394,7 @@ static void rider_diag_button_pressed(enum rider_diag_key_index index)
 {
     if (index == RIDER_DIAG_KEY_1) {
         /* DIAG_IOKEY1 已置 NO_CONFIG，正常不会进入；保留空实现防误扫 */
-        log_info("button: KEY1 由电源状态机处理，诊断忽略\n");
+        log_info("button: KEY1 handled by power key state machine\n");
         return;
     }
     (void)index;

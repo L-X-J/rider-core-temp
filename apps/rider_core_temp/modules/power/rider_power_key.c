@@ -40,6 +40,20 @@ static u8 rider_power_key_filter_samples;
 static u8 rider_power_key_press_active;
 static u8 rider_power_key_ignore_until_release;
 static u8 rider_power_key_poweroff_requested;
+static u8 log_press;
+static volatile u32 short_count;
+
+uint8_t rider_power_key_take_press(void)
+{
+    u8 pressed = log_press;
+    log_press = 0;
+    return pressed;
+}
+
+uint32_t rider_power_key_short_count(void)
+{
+    return short_count;
+}
 
 /** Return elapsed milliseconds with unsigned wraparound handling. */
 static u32 rider_power_key_elapsed(u32 start_ms)
@@ -157,6 +171,7 @@ static void rider_power_key_timer(void *priv)
 
     if (rider_power_key_stable) {
         if (!rider_power_key_press_active) {
+            log_press = 1;
             rider_power_key_press_active = 1;
             rider_power_key_press_started_ms = now_ms;
         }
@@ -166,6 +181,7 @@ static void rider_power_key_timer(void *priv)
             rider_power_key_enter_power_off();
         }
     } else if (rider_power_key_press_active) {
+        ++short_count;
         rider_power_key_press_active = 0;
         rider_power_key_press_started_ms = 0;
         rider_board_diag_power_led_release();
@@ -189,6 +205,7 @@ void rider_power_key_init(void)
     rider_power_key_press_active = 0;
     rider_power_key_ignore_until_release = 0;
     rider_power_key_poweroff_requested = 0;
+    log_press = 0;
 }
 
 /** Store the product callback used immediately before a soft power-off request. */
@@ -237,6 +254,7 @@ uint8_t rider_power_key_startup_check(void)
         if (now_ms - hold_started_ms >= RIDER_POWER_KEY_LONG_MS) {
             rider_power_key_state = RIDER_POWER_KEY_POWER_ON;
             rider_power_key_power_on_started_ms = now_ms;
+            log_press = 1;
             /* The wakeup hold must be released before a shutdown hold can arm. */
             rider_power_key_ignore_until_release = 1;
             rider_board_diag_power_led_claim(1);

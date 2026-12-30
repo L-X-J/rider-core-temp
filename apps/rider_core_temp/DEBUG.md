@@ -1,6 +1,6 @@
 # Rider CoreTemp 调试说明
 
-本文档记录 Rider CoreTemp 固件在 AC632N 开发板上的串口调试接线、终端参数、日志格式和常见排障方法。固件构建目标为 `ac632n_rider_core_temp`。
+本文档记录 AC632N 上 Rider CoreTemp 固件的调试方法。片内充电板使用 `v004` 配置，旧板使用默认目标。
 
 ## 1. 调试 UART
 
@@ -24,7 +24,9 @@ Rider 的 boot/OTA 调试和应用日志统一复用 `PA0 / 115200`（排障配�
 
 ### 烧录版本确认
 
-当前固件版本为 `0.3.0`，唯一真相源是 `include/rider_core_temp.h` 中的 `RIDER_CORE_TEMP_FIRMWARE_VERSION`。`app_main()` 会初始化 J12 板级诊断并启动 BLE；当前 `RIDER_POWER_KEY_ENABLE=1`，穿戴板的 PA1 电源键执行两秒开机确认、运行态扫描和长按软关机。启动日志中的 Firmware Revision 直接引用该版本宏，BLE Device Information `0x2A26` 也应返回同一版本。
+当前固件版本为 `0.6.0`，唯一真相源是 `include/rider_core_temp.h` 中的 `RIDER_CORE_TEMP_FIRMWARE_VERSION`。`app_main()` 会初始化 J12 板级诊断并启动 BLE；当前 `RIDER_POWER_KEY_ENABLE=1`，穿戴板的 PA1 电源键执行两秒开机确认、运行态扫描和长按软关机。启动日志中的 Firmware Revision 直接引用该版本宏，BLE Device Information `0x2A26` 也应返回同一版本。
+
+升级前读 [`2131`](docs/BLE_PROTOCOL.md#升级兼容性)。有线登记镜像在串口输出 `RIDER-FACTORY-V004`，写入后读回应为 `RCT1:factory`。换回普通镜像并冷启动后，只有 `RCT1:v004:rlog64-v1` 可以在线升级。若仍未登记，按[首次登记步骤](../../docs/build.md#首次登记-v004)核对 VM、BTIF 及实物。分区异常时先核对 RLOG 挂载和打包地址。保留串口版本与 `2A26` 回读记录，分享前移除设备地址。
 
 ### 接线
 
@@ -62,7 +64,7 @@ error       = (115384 - 115200) / 115200 = +0.16%
 
 当前源码已经改为 `115200`，但源码修改不会改变板上正在运行的镜像。必须按以下顺序处理：
 
-1. 构建 `ac632n_rider_core_temp`。
+1. 按第 5 节选择与实板一致的构建配置。
 2. 将新生成的固件重新烧录到 AC632N。
 3. 重新打开串口，选择 `115200 / 8N1 / no flow control / ASCII`。
 4. 确认 USB-UART 的 `RX -> PA0`、`GND -> GND`；不要接旧过渡脚 `PB5` 或旧 boot 口 `PA5`，不要把 `RX` 接到 USB-UART 自己的 `TX`，也不要把 PB7 当作调试串口。
@@ -111,7 +113,22 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tools/test_rider_core_temp_serial.
 
 若持续出现 `status=2`，应优先核对 M601 CRC 多项式和 PB7 上拉/时序；若持续出现 `status=1`，应核对 PB7 连线、外部上拉和传感器供电；若持续出现 `status=4`，应确认传感器贴合位置并按实际佩戴曲线校准区间。
 
+### 片内充电与射频验证
+
+1. 在符合[硬件验收要求](../../hardware/README.md#v004-片内充电与-usb-烧录)的板上核对 `Firmware version: 0.6.0` 和 `BLE TX level=10`。在相同位置、佩戴方向和电量下对比旧版的 RSSI、掉线次数、功耗和低电压复位记录。档位日志只能确认配置。
+2. 分别从插线冷启动和运行中插线开始。串口 `charger event=… state=…` 中的 `state` 应与 [调试帧](docs/BLE_PROTOCOL.md#充电状态) 的 `frame[36] >> 4` 一致。以 `state` 判定状态，SDK 事件编号单独记录。电量不变时也要检查更新。
+3. 正常充电应为 2，红灯常亮。充满应为 3，只有 PA8 常亮。后续 `CHARGE_CLOSE` 不应清除充满提示。短按时检查电源提示优先，释放后恢复。拔线后为 1，恢复 BLE 和温度灯。长按关机后确认停充、灭灯，重新插线验证唤醒。
+4. 输入异常为 4，校准不通过或使能失败为 5，两种情况均只闪红灯。若 M601 的两个标志均为 1，正常充电、充满、拔线的字节 36 应依次为 `23`、`33`、`13`（十六进制）。需另外测量电池端电压、电流和温升。
+
+### 设备日志验收
+
+1. 核对下载器的 512 KiB 容量、`RLOG` 大小 `0x10000`、范围 `[0x6e000,0x7e000)` 和 BLE RCSP 空间检查。看到 `RLOG unavailable` 时核对烧录分区，看到 `flash verify failed` 时停止写入并检查供电和 Flash。不要直接擦除设备数据。
+2. 断开手机运行至少一分钟，期间短按一次电源键，改变充电状态。用 App 1.3.0 连接并导出设备日志，在提示出现后短按确认。检查 5 秒节拍、按键位和充电状态。核心温度预热时 CSV 应留空。
+3. 验证断连重试、断电重启分段、写满后覆盖最早扇区。双连接时确认 DURA 通知仍正常，另一台手机无法读取确认给首台手机的快照。迁移前后对照蓝牙地址和配对状态。实机另测写入时的功耗、1-Wire 时序和 BLE 连续性。
+
 ### 骑行估算排障
+
+以下灯态在拔线后检查。
 
 1. 红灯广播时慢闪；从零连接进入已连接时快闪三下后熄灭。先核对 DURA 的 `0x13` 和 `dura_forwarded`，仅有 BLE 连接不会开始骑行估算。
 2. 检查 `skin_valid`。固定胸带位置的皮温可信且心率持续新鲜时，V2 才积累分钟平均心率。冷启动需 10 个有效分钟。等待、预热期间温度灯可慢闪，CRC 错误也显示同样的慢闪，可凭 `sensor_status` 区分。
@@ -149,10 +166,10 @@ DURA 联调时，保存 `0x2102` 的写请求、结果指示、连接句柄和�
 
 ## 5. 构建与硬件验证
 
-在仓库根目录执行：
+在 macOS 仓库根目录用 OrbStack 构建片内充电板的 ELF。该命令不打包、不烧录。默认的 `make ac632n_rider_core_temp` 适用于旧板，不能用于验证片内充电。
 
 ```sh
-make ac632n_rider_core_temp
+orb -m jieli make -C apps/rider_core_temp/board/bd19 -j8 RIDER_PROFILE=v004 all
 ```
 
-烧录后按本说明连接串口，确认出现 Firmware Revision `0.3.0`、M601 初始化和 BLE 生命周期日志，并扫描到 `ICXL-RTemp`。连接调试 App 后至少连续观察 60 个 `M601 read` 序号：正常接线和稳定贴肤时 `status=0`、`crc=计算值/接收值` 应持续一致，不应再按固定周期出现 `status=2`；若仍有 CRC，记录对应 9 字节 `put_buf`、`bus_flags` 和供电波形后再判断外部上拉或硬件干扰。测试穿戴板电源键 PA1 时，按住至少 2 秒完成开机确认；运行中持续按住约 2 秒应进入关机快闪，随后执行软关机。
+烧录后按本说明连接串口，确认出现 Firmware Revision `0.6.0`、M601 初始化和 BLE 生命周期日志，并扫描到 `ICXL-RTemp`。连接调试 App 后至少连续观察 60 个 `M601 read` 序号：正常接线和稳定贴肤时 `status=0`、`crc=计算值/接收值` 应持续一致，不应再按固定周期出现 `status=2`；若仍有 CRC，记录对应 9 字节 `put_buf`、`bus_flags` 和供电波形后再判断外部上拉或硬件干扰。测试穿戴板电源键 PA1 时，按住至少 2 秒完成开机确认；运行中持续按住约 2 秒应进入关机快闪，随后执行软关机。

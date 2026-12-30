@@ -191,6 +191,32 @@ typedef struct {
     uint32_t heart_rate_received_ms;
 } rider_temperature_snapshot_t;
 
+/** Return whether the configured CORE projection has a publishable value. */
+static inline uint8_t rider_core_frame_value_available(
+    const rider_temperature_snapshot_t *snapshot)
+{
+    if (!snapshot || !snapshot->heart_rate_valid || !snapshot->heart_rate_used ||
+        !snapshot->skin_valid || snapshot->data_freshness != RIDER_TEMP_FRESHNESS_FRESH) {
+        return 0;
+    }
+#if RIDER_CORE_TEMP_PUBLISH_MODE == RIDER_CORE_TEMP_PUBLISH_STRICT
+    return snapshot->core_estimate_valid && snapshot->core_estimate_verified &&
+           snapshot->core_state == RIDER_CORE_STATE_READY;
+#elif RIDER_CORE_TEMP_PUBLISH_MODE == RIDER_CORE_TEMP_PUBLISH_EXPERIMENTAL
+    return snapshot->core_estimate_valid && snapshot->core_state == RIDER_CORE_STATE_READY;
+#else
+    return 0;
+#endif
+}
+
+/** Select the mandatory CORE field while preserving the shadow sentinel. */
+static inline int16_t rider_core_frame_value(
+    const rider_temperature_snapshot_t *snapshot)
+{
+    return rider_core_frame_value_available(snapshot)
+        ? snapshot->core_temperature_centi : 0x7fff;
+}
+
 /** BLE state used by the board diagnostic indicator, independent of GATT data. */
 enum rider_ble_state {
     RIDER_BLE_STATE_OFF = 0,
@@ -258,6 +284,9 @@ int bt_comm_ble_hci_event_handler(struct bt_event *bt);
 #define RIDER_CORE_TEMP_NAME "ICXL-RTemp"
 #define RIDER_CORE_TEMP_MANUFACTURER "ICXL"
 #define RIDER_CORE_TEMP_MODEL "CoreTemp-Rider"
-#define RIDER_CORE_TEMP_FIRMWARE_VERSION "0.3.0"
+#define RIDER_CORE_TEMP_FIRMWARE_VERSION "0.6.0"
+
+/* Set only for an inspected board with a matching factory VM record. */
+uint8_t rider_v004_registered(void);
 
 #endif

@@ -4,12 +4,6 @@
 
 #include "rider_temp_codec.h"
 
-/* The wire fixture supplies the three M601 diagnostics of debug frame v2. */
-void rider_temp_copy_m601_diag(rider_m601_diag_t *diag)
-{
-    *diag = (rider_m601_diag_t){.bus_flags = 2, .fail_phase = 3, .fail_streak = 4};
-}
-
 static void test_control_point_vectors(void)
 {
     const uint8_t update[] = {0x13, 0xa8}, zero[] = {0x13, 0};
@@ -110,6 +104,7 @@ static void test_standard_frame_uses_exponent_minus_two(void)
 static void test_debug_frame_has_stable_offsets(void)
 {
     rider_temperature_snapshot_t snapshot = {0};
+    rider_debug_diagnostics_t diag = {.m601 = {.bus_flags = 2, .fail_phase = 3, .fail_streak = 4}};
     uint8_t frame[RIDER_TEMP_CODEC_DEBUG_FRAME_SIZE];
     uint16_t length;
 
@@ -139,7 +134,7 @@ static void test_debug_frame_has_stable_offsets(void)
     snapshot.typical_samples = 12;
 
     length = rider_encode_debug_snapshot_frame(frame, sizeof(frame), &snapshot,
-                                                3660);
+                                                3660, &diag);
     assert(length == RIDER_TEMP_CODEC_DEBUG_FRAME_SIZE);
     assert(frame[0] == RIDER_TEMP_CODEC_DEBUG_PROTOCOL_VERSION);
     assert((frame[1] & (RIDER_TEMP_DEBUG_FLAG_SENSOR_VALID |
@@ -156,6 +151,20 @@ static void test_debug_frame_has_stable_offsets(void)
     assert(frame[14] == 0x4c && frame[15] == 0x0e); /* Published 36.60 C. */
     assert(frame[31] == 144 && frame[36] == 2 && frame[37] == 3 &&
            frame[38] == 4 && frame[40] == 1);
+
+    /* Plug transitions can occur between samples, even during an M601 error. */
+    const enum rider_charge_state states[] = {
+        RIDER_CHARGE_UNPLUGGED, RIDER_CHARGE_ACTIVE, RIDER_CHARGE_FULL,
+        RIDER_CHARGE_INPUT_FAULT, RIDER_CHARGE_BLOCKED, RIDER_CHARGE_UNAVAILABLE,
+    };
+    const uint8_t expected[] = {0x12, 0x22, 0x32, 0x42, 0x52, 0x02};
+    for (unsigned i = 0; i < sizeof(expected); ++i) {
+        diag.charge = states[i];
+        assert(rider_encode_debug_snapshot_frame(frame, sizeof(frame), &snapshot,
+                                                  3660, &diag) == 41);
+        assert(frame[0] == 2 && frame[36] == expected[i]);
+        assert(frame[37] == 3 && frame[38] == 4 && frame[40] == 1);
+    }
 }
 
 /** Invalid fields must remain explicit and must not become a zero reading. */
@@ -166,7 +175,7 @@ static void test_debug_frame_uses_unavailable_sentinel(void)
 
     snapshot.quality = RIDER_TEMP_QUALITY_NA;
     assert(rider_encode_debug_snapshot_frame(frame, sizeof(frame), &snapshot,
-                                             (int16_t)0x7fff) ==
+                                             (int16_t)0x7fff, NULL) ==
            RIDER_TEMP_CODEC_DEBUG_FRAME_SIZE);
     assert(frame[6] == 0xff && frame[7] == 0x7f);
     assert(frame[10] == 0xff && frame[11] == 0x7f);

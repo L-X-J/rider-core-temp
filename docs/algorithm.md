@@ -2,7 +2,11 @@
 
 > 本文是 Rider CoreTemp 单 M601 温度链路的长期算法记录和维护入口。代码、参数、数据集、验证报告或论文证据发生变化时，先更新本文，再修改发布策略。
 
-## 0. 当前固件 0.3.0 与 Core V2
+## 0. 当前固件 0.6.0 与 Core V2
+
+当前 Firmware Revision 为 `0.6.0`。本版加入[升级兼容性核验](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#升级兼容性)，采样、预热和算法参数保持不变。0.5.0 引入的[设备循环日志](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#设备循环日志)每 5 秒取可信皮温和已发布核心估值，重复的分钟估值不代表新的模型更新。
+
+0.4.0 调整片内充电板的 BLE 发射档位和指示灯，在 [v2 调试帧](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#充电状态) 偏移 36 的高四位增加充电状态。该状态不参与佩戴判定、温度估算和发布。模型版本仍为 2，采样周期、心率有效期和预热条件沿用 0.3.0。
 
 目标板为 AC6321A4（bd19）。M601 经 PB7 采集胸部单点接触温度，约每秒一笔。固件根据佩戴状态独立提供可信皮温。外部心率沿 VERTIX 2S → DURA → Rider 的原有链路传入。
 
@@ -29,11 +33,11 @@ Pnext = (1 − K × H) × Ppred
 
 没有实测起始核心温度时，固件取 `T₀ = 37.1°C`、`P₀ = 0.01°C²`，不直接发布起始值。依据为 [Buller 等（2015）表 4、图 6](https://www.researchgate.net/publication/276363034_Real-time_core_body_temperature_estimation_from_heart_rate_for_first_responders_wearing_different_levels_of_personal_protective_equipment)。首发等待 10 分钟是 Rider 的发布策略。已热身后开机时，早期估值可能偏低，尤其要留意前约 30 分钟。固件只接受 35–42°C 范围内的模型结果，越界即作废，避免通过截断造出一个貌似正常的数值。
 
-**固件复核。** 持续 140 BPM、可信皮温时，从上述起点计算，第 10 分钟理论值为 37.631384°C，固件输出 37.63°C。对齐单位、分钟积分、模型和超时的覆盖见 [估算器主机验证](../../tools/test_rider_core_estimator.c)。模型编号为 2，板级选择 `EXPERIMENTAL`。V1 的标定文件不能使 V2 通过认证，V2 目前没有通过参考对照的严格发布模式。记录用的 `core_data_quality` 仅在输出的候选实际使用了心率时加 16，线上 Quality & State 的心率接收位含义保持独立。
+**固件复核。** 持续 140 BPM、可信皮温时，从上述起点计算，第 10 分钟理论值为 37.631384°C，固件输出 37.63°C。对齐单位、分钟积分、模型和超时的覆盖见 [估算器主机验证](../tools/test_rider_core_estimator.c)。模型编号为 2，板级选择 `EXPERIMENTAL`。V1 的标定文件不能使 V2 通过认证，V2 目前没有通过参考对照的严格发布模式。记录用的 `core_data_quality` 仅在输出的候选实际使用了心率时加 16，线上 Quality & State 的心率接收位含义保持独立。
 
 **尚未验证的精度。** [de Korte 等（2022）的高温骑行研究](https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2022.882254/full) 使用更新的 S 形心率模型，观察到高温端识别存在局限。这些结果不能直接套用到本固件。Rider 尚无同步参考核心温度的骑行验证，不能据此判断个人是否过热。应按完整骑手和骑行场次留出，时间对齐同一次骑行的参考核心温度、V1 和 V2，分别报告冷启动、间歇骑行、断流恢复与高温段的偏差、绝对误差、覆盖时长和一致性限界。无需为采集验证主动诱发高温。商业化前可参考[美国陆军技术转移部门的 ECTemp 说明](https://technologytransfer.health.mil/assets/docs/technologies/factsheet_ECTemp.pdf)核对授权事宜。
 
-运行与双连接验收见[固件协议和真机步骤](../../apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入)。本实现未使用 CORE 商业算法。
+运行与双连接验收见[固件协议和真机步骤](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入)。本实现未使用 CORE 商业算法。
 
 ### 0.1 维护规则
 
@@ -45,7 +49,7 @@ Pnext = (1 − K × H) × Ppred
 
 ## 历史记录适用范围
 
-下文第 1–13 节保留了 0.2.0 及更早版本的研究、模型、标定与当时的测试结论。文中的“当前”、皮温单独估算、皮温代理、旧预热时长、V1 系数和发布配置均不能用于解释 0.3.0。M601 的实际配置以现行源码为准。
+下文第 1–13 节保留了 0.2.0 及更早版本的研究、模型、标定与当时的测试结论。文中的“当前”、皮温单独估算、皮温代理、旧预热时长、V1 系数和发布配置均不能用于解释 Core V2。M601 的实际配置以现行源码为准。
 
 ## 1. 结论与数据语义
 
@@ -130,7 +134,7 @@ M601 1-Wire
 
 ### 4.2 换算公式
 
-本项目沿用仓库内 [`temp_sample/M601(1).c`](<./temp_sample/M601(1).c>) 的集成示例：
+本项目沿用仓库内 [`temp_sample/M601(1).c`](<../doc/ICXL-CoreTemp-Ride/temp_sample/M601(1).c>) 的集成示例：
 
 ```text
 raw_signed = signed16(scratchpad[1] << 8 | scratchpad[0])
@@ -461,10 +465,10 @@ git diff --check
 
 ### 12.1 本地资料（直接约束实现）
 
-1. [GT-M601 柔性温度传感器模块手册](./GT-M601柔性温度传感器模块手册/GT-M601柔性温度传感器模块手册.md)：单点传感器指标、模块串口 ASCII 格式、传感器单总线说明入口。注意：该手册没有给出完整 M601 芯片 CRC 多项式和全部寄存器时序。
-2. [`temp_sample/M601(1).c`](<./temp_sample/M601(1).c>)：仓库内 1-Wire 示例，使用 `0xCC/0x44`、15 ms、`0xCC/0xBE`、9 字节 scratchpad 和 `raw/256+40` 换算。
-3. [CORE2 BLE 协议说明](./CORE2_BLE_协议说明.md)：CORE 变长帧、Flags、皮肤字段、Quality & State、Control Point `0x13`、HTS NaN 和广播字段约束。
-4. [Rider CoreTemp 模块说明](../../apps/rider_core_temp/README.md)：PB7/J12 所有权、参数位置、日志格式、构建和硬件验收入口。
+1. [GT-M601 柔性温度传感器模块手册](../doc/ICXL-CoreTemp-Ride/GT-M601柔性温度传感器模块手册/GT-M601柔性温度传感器模块手册.md)：单点传感器指标、模块串口 ASCII 格式、传感器单总线说明入口。注意：该手册没有给出完整 M601 芯片 CRC 多项式和全部寄存器时序。
+2. [`temp_sample/M601(1).c`](<../doc/ICXL-CoreTemp-Ride/temp_sample/M601(1).c>)：仓库内 1-Wire 示例，使用 `0xCC/0x44`、15 ms、`0xCC/0xBE`、9 字节 scratchpad 和 `raw/256+40` 换算。
+3. [CORE2 BLE 协议说明](./ble-compatibility.md)：CORE 变长帧、Flags、皮肤字段、Quality & State、Control Point `0x13`、HTS NaN 和广播字段约束。
+4. [Rider CoreTemp 模块说明](../apps/rider_core_temp/README.md)：PB7/J12 所有权、参数位置、日志格式、构建和硬件验收入口。
 
 ### 12.2 公开论文与综述
 

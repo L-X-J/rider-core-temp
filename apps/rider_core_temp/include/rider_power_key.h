@@ -5,6 +5,10 @@
 
 typedef void (*rider_power_key_prepare_poweroff_cb_t)(void);
 
+/* Five-second event latch and independent short-release counter for BLE. */
+uint8_t rider_power_key_take_press(void);
+uint32_t rider_power_key_short_count(void);
+
 /** 开机确认前复位电源键状态机。 */
 void rider_power_key_init(void);
 

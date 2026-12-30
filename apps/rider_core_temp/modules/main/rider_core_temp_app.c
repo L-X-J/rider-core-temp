@@ -1,6 +1,10 @@
 #include "system/includes.h"
 #include "app_config.h"
 #include "rider_core_temp.h"
+#include "rider_log.h"
+#if RIDER_BOARD_V004
+#include "asm/adc_api.h"
+#endif
 
 #if CONFIG_APP_RIDER_CORE_TEMP
 
@@ -15,6 +19,11 @@ static void rider_core_temp_scheduler(void *priv)
     uint32_t sequence;
 
     (void)priv;
+#if RIDER_BOARD_V004
+    /* Rider does not run the SDK demo battery task. This also restores
+     * the appropriate battery/USB supply mode when VBAT recovers. */
+    adc_check_vbat_lowpower();
+#endif
     rider_temp_start_conversion();
     sequence = rider_temp_sequence();
     if (sequence != rider_consumed_sequence && rider_temp_copy_latest(&sample)) {
@@ -22,6 +31,7 @@ static void rider_core_temp_scheduler(void *priv)
         rider_consumed_sequence = sequence;
     }
     rider_estimator_tick(sequence);
+    rider_log_tick();
     rider_core_temp_ble_tick();
 }
 
@@ -39,6 +49,7 @@ void rider_core_temp_start_scheduler(void)
         rider_consumed_sequence = rider_temp_sequence();
         rider_sensor_powered = 1;
     }
+    rider_log_start();
     rider_temp_start_conversion();
     rider_sample_timer_id = sys_timer_add(NULL, rider_core_temp_scheduler, 1000);
 }
@@ -49,6 +60,7 @@ void rider_core_temp_stop_scheduler(void)
     if (rider_sample_timer_id) {
         sys_timer_del(rider_sample_timer_id);
         rider_sample_timer_id = 0;
+        rider_log_stop();
     }
     rider_temp_stop();
 }

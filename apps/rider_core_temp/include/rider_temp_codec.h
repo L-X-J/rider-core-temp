@@ -4,14 +4,18 @@
 #include <stdint.h>
 
 #include "rider_core_temp.h"
+#include "rider_board_power.h"
 
 /* Flags, core, optional skin, Quality & State, optional HR. */
 #define RIDER_TEMP_CODEC_CORE_FRAME_MAX 7
 #define RIDER_TEMP_CODEC_STANDARD_FRAME_SIZE 5
 #define RIDER_TEMP_CODEC_DEBUG_PROTOCOL_VERSION 2
 #define RIDER_TEMP_CODEC_DEBUG_FRAME_SIZE 41
-/* v2：@36=m601_bus_flags @37=m601_fail_phase @38=m601_fail_streak
- * （原 freshness/confidence/model_mode 让位给无串口排障；@39 model_version @40 hr_used 不变） */
+/* v2: @36[7:4] charger, @36[1:0] M601 bus, @37 failure phase, @38 streak. */
+typedef struct {
+    rider_m601_diag_t m601;
+    enum rider_charge_state charge;
+} rider_debug_diagnostics_t;
 
 /* Fixed debug snapshot flags.  The value fields remain present in every
  * frame; a clear bit means that the corresponding temperature is 0x7fff. */
@@ -67,6 +71,6 @@ uint16_t rider_encode_standard_temperature_frame(
 uint16_t rider_encode_debug_snapshot_frame(
     uint8_t *frame, uint16_t frame_size,
     const rider_temperature_snapshot_t *snapshot,
-    int16_t published_core_centi);
+    int16_t published_core_centi, const rider_debug_diagnostics_t *diag);
 
 #endif
