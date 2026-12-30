@@ -12,6 +12,7 @@ import 'package:icxl_rtemp_companion/ota/firmware.dart';
 import 'package:icxl_rtemp_companion/ota/firmware_import.dart';
 import 'package:icxl_rtemp_companion/ota/ota_updater.dart';
 import 'package:icxl_rtemp_companion/ui/ota_page.dart';
+import 'package:icxl_rtemp_companion/ui/ota_recovery_dialog.dart';
 import 'package:icxl_rtemp_companion/updates/firmware_updates.dart';
 import 'package:icxl_rtemp_companion/updates/github_http.dart';
 
@@ -49,6 +50,7 @@ class _Link extends BleController {
   final result = Completer<String?>();
   int starts = 0;
   FirmwarePackage? reviewed;
+  OtaProgress? report;
 
   @override
   Future<String?> upgradeFirmware(
@@ -58,7 +60,15 @@ class _Link extends BleController {
   ) {
     starts++;
     reviewed = package;
+    report = progress;
     progress(OtaPhase.checking, 1);
+    return result.future;
+  }
+
+  @override
+  Future<String?> resumeFirmware(OtaRecovery record, OtaProgress progress) {
+    starts++;
+    progress(OtaPhase.writing, 1);
     return result.future;
   }
 }
@@ -392,6 +402,80 @@ void main() {
     },
   );
 
+  testWidgets('only a verified preflight reconnect allows a manual retry', (
+    tester,
+  ) async {
+    final link = _Link();
+    addTearDown(link.dispose);
+    final file = FirmwarePackage.fromBytes(_name, _bytes());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OtaPage(controller: link, target: _target, initialPackage: file),
+      ),
+    );
+    await tester.tap(find.text('开始升级'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认升级'));
+    await tester.pumpAndSettle();
+    final restored = (session: 2, deviceId: _target.deviceId);
+    link.otaTarget = restored;
+    link.result.completeError(OtaRetryReady('准备超时，已重新连接原设备', restored));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已重新连接原设备'), findsOneWidget);
+    expect(find.text(_name), findsOneWidget);
+    await tester.tap(find.text('开始升级'));
+    await tester.pumpAndSettle();
+    expect(find.text('确认升级'), findsOneWidget);
+    expect(link.starts, 1);
+    link.otaTarget = (session: 3, deviceId: _target.deviceId);
+    await tester.tap(find.text('确认升级'));
+    await tester.pumpAndSettle();
+    expect(link.starts, 1);
+  });
+
+  testWidgets('a loader requires confirmation and a matching DIS readback', (
+    tester,
+  ) async {
+    final link = _Link();
+    addTearDown(link.dispose);
+    final record = (
+      original: 'original',
+      loader: 'loader',
+      name: _name,
+      digest: FirmwarePackage.fromBytes(_name, _bytes()).sha256Hex,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                barrierDismissible: false,
+                builder: (_) =>
+                    OtaRecoveryDialog(controller: link, record: record),
+              ),
+              child: const Text('连接'),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final text in ['连接', '取消', '连接', '确认继续升级']) {
+      expect(link.starts, 0);
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+    expect(link.starts, 1);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('100%'), findsOneWidget);
+    expect(find.text('升级完成'), findsNothing);
+    link.result.complete('0.6.0');
+    await tester.pumpAndSettle();
+    expect(find.text('固件版本待核对'), findsOneWidget);
+  });
+
   testWidgets('failed transfer never asks the rider to reboot', (tester) async {
     final link = _Link();
     addTearDown(link.dispose);
@@ -473,10 +557,54 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.textContaining('正在检查升级包'), findsOneWidget);
+      link.report!(OtaPhase.preparing, 1);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('正在传输引导程序'), findsOneWidget);
       expect(find.text('升级完成'), findsNothing);
       link.result.complete('0.4.0');
       await tester.pumpAndSettle();
       expect(find.text('固件版本待核对'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'preflight error is explicit and resume accepts no replacement bytes',
+    (tester) async {
+      const channel = MethodChannel('com.icxl.rtemp/ota');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final file = FirmwarePackage.fromBytes(_name, _bytes());
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'pending') {
+          return {'original': 'known', 'name': _name, 'digest': file.sha256Hex};
+        }
+        throw PlatformException(
+          code: 'timeout',
+          details: {'beforeTransfer': true},
+        );
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final updater = OtaUpdater();
+      await expectLater(
+        updater.install('known', file, (_, _) {}),
+        throwsA(isA<OtaPreflightException>()),
+      );
+      expect(calls.first.arguments['name'], _name);
+      final record = await OtaUpdater.pending('loader', []);
+      await expectLater(
+        updater.resume(record!, (_, _) {}),
+        throwsA(
+          allOf(isA<OtaException>(), isNot(isA<OtaPreflightException>())),
+        ),
+      );
+      expect(calls.last.method, 'resume');
+      expect(calls.last.arguments, {
+        'device': 'loader',
+        'original': 'known',
+        'digest': file.sha256Hex,
+        'id': isA<int>(),
+      });
     },
   );
 

@@ -14,6 +14,7 @@ import 'package:icxl_rtemp_companion/updates/app_updates.dart';
 import 'package:icxl_rtemp_companion/updates/android_installer.dart';
 import 'package:icxl_rtemp_companion/updates/github_releases.dart';
 import 'package:icxl_rtemp_companion/ui/device_page.dart';
+import 'package:icxl_rtemp_companion/ui/ota_recovery_dialog.dart';
 import 'package:icxl_rtemp_companion/ui/rider_header.dart';
 import 'package:icxl_rtemp_companion/ui/scan_signal.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -143,6 +144,16 @@ class _ScanPageState extends State<ScanPage> {
     });
     try {
       await c.connect(r.device);
+      final recovery = c.recovery;
+      if (mounted &&
+          recovery != null &&
+          recovery.loader == r.device.remoteId.str) {
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => OtaRecoveryDialog(controller: c, record: recovery),
+        );
+      }
       if (mounted && c.status.connection == ConnectionStateUi.connected) {
         await _showDevice();
       }

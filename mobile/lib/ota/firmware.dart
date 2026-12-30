@@ -34,7 +34,8 @@ class FirmwarePackage {
       : null;
 
   /// A filename is a hint for the post-reboot check, never a device reading.
-  String? get versionHint => _match?[3];
+  static String? versionFromName(String name) => _fileName.firstMatch(name)?[3];
+  String? get versionHint => versionFromName(name);
 
   // The 512 KiB Rider currently ships ~394 KiB UFWs, including the loader.
   // Bound allocations independently of package versions and flash layout.

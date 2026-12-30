@@ -7,6 +7,7 @@ import 'package:icxl_rtemp_companion/ota/firmware_import.dart';
 import 'package:icxl_rtemp_companion/ota/ota_updater.dart';
 import 'package:icxl_rtemp_companion/theme/app_theme.dart';
 import 'package:icxl_rtemp_companion/ui/device_battery.dart';
+import 'package:icxl_rtemp_companion/ui/ota_progress.dart';
 import 'package:icxl_rtemp_companion/ui/rider_header.dart';
 import 'package:icxl_rtemp_companion/updates/firmware_updates.dart';
 import 'package:icxl_rtemp_companion/updates/github_http.dart';
@@ -36,6 +37,7 @@ class OtaPage extends StatefulWidget {
 }
 
 class _OtaPageState extends State<OtaPage> {
+  late OtaTarget _target = widget.target;
   FirmwarePackage? _package;
   DeviceStatus? _before;
   bool _picking = false;
@@ -103,7 +105,7 @@ class _OtaPageState extends State<OtaPage> {
     if (_picking ||
         _running ||
         _confirming ||
-        controller.otaBlockReason(widget.target) != null ||
+        controller.otaBlockReason(_target) != null ||
         release.firmwareBlock(
               controller.status.firmwareVersion,
               controller.updateIdentity,
@@ -115,7 +117,7 @@ class _OtaPageState extends State<OtaPage> {
       if (mounted) setState(() => _received = fraction);
     });
     void cancelOnDisconnect() {
-      if (controller.otaTarget != widget.target) task.cancel();
+      if (controller.otaTarget != _target) task.cancel();
     }
 
     controller.addListener(cancelOnDisconnect);
@@ -132,7 +134,7 @@ class _OtaPageState extends State<OtaPage> {
         task,
       ).select();
       if (!mounted) return;
-      final reason = controller.packageBlockReason(widget.target, file);
+      final reason = controller.packageBlockReason(_target, file);
       if (reason != null) throw OtaException(reason);
       _package = file;
     } catch (e) {
@@ -188,8 +190,7 @@ class _OtaPageState extends State<OtaPage> {
             const SizedBox(height: 16),
             FilledButton.icon(
               onPressed:
-                  _picking ||
-                      widget.controller.otaBlockReason(widget.target) != null
+                  _picking || widget.controller.otaBlockReason(_target) != null
                   ? null
                   : () => _online(updates, release),
               icon: const Icon(Icons.download_rounded),
@@ -222,7 +223,7 @@ class _OtaPageState extends State<OtaPage> {
         title: const Text('确认升级这台设备？'),
         scrollable: true,
         content: Text(
-          '${widget.target.deviceId}\n${file.name}\n\n'
+          '${_target.deviceId}\n${file.name}\n\n'
           '请核对固件来源和设备型号。单备份升级中断可能需要有线恢复。'
           '请断开码表等其他连接，保持供电，升级时不要退出 App。',
         ),
@@ -242,16 +243,18 @@ class _OtaPageState extends State<OtaPage> {
     if (!mounted ||
         proceed != true ||
         _running ||
-        controller.packageBlockReason(widget.target, file) != null) {
+        controller.packageBlockReason(_target, file) != null) {
       return;
     }
     setState(() {
       _error = null;
+      _fraction = null;
+      _revision = null;
       _before = controller.status;
       _phase = OtaPhase.connecting;
     });
     try {
-      _revision = await controller.upgradeFirmware(widget.target, file, (
+      _revision = await controller.upgradeFirmware(_target, file, (
         phase,
         fraction,
       ) {
@@ -263,7 +266,13 @@ class _OtaPageState extends State<OtaPage> {
       });
     } on OtaException catch (error) {
       _error = error.message;
-      if (controller.otaTarget == widget.target) _before = null;
+      if (error is OtaRetryReady &&
+          error.target.deviceId == _target.deviceId &&
+          error.target == controller.otaTarget &&
+          controller.status.firmwareVersion == _before?.firmwareVersion) {
+        _target = error.target;
+      }
+      if (controller.otaTarget == _target) _before = null;
     } catch (_) {
       _error = '未能确认升级结果，请检查蓝牙连接和设备状态。';
     } finally {
@@ -286,8 +295,7 @@ class _OtaPageState extends State<OtaPage> {
             if (_before == null)
               ListenableBuilder(
                 listenable: widget.controller,
-                builder: (context, _) =>
-                    widget.controller.otaTarget == widget.target
+                builder: (context, _) => widget.controller.otaTarget == _target
                     ? DeviceBattery(status: widget.controller.status)
                     : const SizedBox.shrink(),
               ),
@@ -340,10 +348,7 @@ class _OtaPageState extends State<OtaPage> {
                                     style: AppTokens.objectTitle,
                                   ),
                                   const SizedBox(height: 4),
-                                  Text(
-                                    widget.target.deviceId,
-                                    style: AppTokens.note,
-                                  ),
+                                  Text(_target.deviceId, style: AppTokens.note),
                                   const SizedBox(height: 10),
                                   Text(
                                     '${_before == null ? '当前固件' : '升级前固件'}  $version',
@@ -389,9 +394,9 @@ class _OtaPageState extends State<OtaPage> {
     final theme = Theme.of(context);
     final file = _package;
     final blocked = file == null
-        ? widget.controller.otaBlockReason(widget.target)
-        : widget.controller.packageBlockReason(widget.target, file);
-    final sameDevice = widget.controller.otaTarget == widget.target;
+        ? widget.controller.otaBlockReason(_target)
+        : widget.controller.packageBlockReason(_target, file);
+    final sameDevice = widget.controller.otaTarget == _target;
     return [
       if (blocked != null &&
           (file != null ||
@@ -480,7 +485,7 @@ class _OtaPageState extends State<OtaPage> {
     }
     if (_package == null) {
       if (widget.updates?.latest != null &&
-          widget.controller.otaTarget == widget.target) {
+          widget.controller.otaTarget == _target) {
         return TextButton.icon(
           onPressed: _picking ? null : _select,
           icon: const Icon(Icons.folder_open_rounded),
@@ -489,7 +494,7 @@ class _OtaPageState extends State<OtaPage> {
       }
       return FilledButton.icon(
         style: style,
-        onPressed: _picking || widget.controller.otaTarget != widget.target
+        onPressed: _picking || widget.controller.otaTarget != _target
             ? null
             : _select,
         icon: const Icon(Icons.folder_open_rounded),
@@ -500,8 +505,7 @@ class _OtaPageState extends State<OtaPage> {
       style: style,
       onPressed:
           !_picking &&
-              widget.controller.packageBlockReason(widget.target, _package!) ==
-                  null
+              widget.controller.packageBlockReason(_target, _package!) == null
           ? _confirm
           : null,
       icon: const Icon(Icons.system_update_alt_rounded),
@@ -510,19 +514,13 @@ class _OtaPageState extends State<OtaPage> {
   }
 
   List<Widget> _transfer() {
-    final label = switch (_phase!) {
-      OtaPhase.connecting => '正在连接升级服务',
-      OtaPhase.authenticating => '正在认证设备',
-      OtaPhase.checking => '正在检查升级包',
-      OtaPhase.reconnecting => '正在重连升级设备',
-      OtaPhase.writing => '正在传输固件',
-      OtaPhase.restarting => '正在等待设备重启',
-      OtaPhase.restoring => '正在重新连接原设备',
-      OtaPhase.verifying => '正在读取并核对固件版本',
-    };
     final percent = _fraction == null ? null : '${(_fraction! * 100).floor()}%';
     return [
-      Text(label, style: AppTokens.section, textAlign: TextAlign.center),
+      Text(
+        _phase!.label,
+        style: AppTokens.section,
+        textAlign: TextAlign.center,
+      ),
       if (percent != null)
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -567,7 +565,7 @@ class _OtaPageState extends State<OtaPage> {
       Text(_package!.name),
       const SizedBox(height: 12),
       if (_error != null)
-        Text('$_error\n请保持设备供电，重新连接后核对版本。如无法正常启动，请使用同型号的有线恢复镜像。')
+        Text('$_error\n请保持供电，重新扫描原设备。若提示继续升级，请核对原升级包。如无法恢复，请联系维护者有线恢复。')
       else if (_revision == null)
         const Text('未能重新连接或读取版本。请保持供电，连接原设备核对版本。')
       else

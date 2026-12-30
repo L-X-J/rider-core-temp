@@ -19,6 +19,12 @@ import 'package:permission_handler/permission_handler.dart';
 
 typedef OtaTarget = ({int session, String deviceId});
 
+/// Only a verified reconnect after a failed preflight may rebind the review.
+class OtaRetryReady extends OtaException {
+  const OtaRetryReady(super.message, this.target);
+  final OtaTarget target;
+}
+
 /// BLE + mock controller for OCBT devices.
 ///
 /// Critical connect order: **requestMtu(247) before setNotifyValue(true)**
@@ -47,6 +53,8 @@ class BleController extends ChangeNotifier {
   bool get supportsHistory => _history != null;
   OtaTarget? _otaTarget;
   OtaTarget? get otaTarget => _otaTarget;
+  OtaRecovery? _recovery;
+  OtaRecovery? get recovery => _recovery;
   BluetoothCharacteristic? _batteryLevel;
   BluetoothCharacteristic? _identityChar;
   BluetoothCharacteristic? _modelChar;
@@ -101,6 +109,7 @@ class BleController extends ChangeNotifier {
     await stopScan();
     if (_mockMode || _disposed || _upgrading) return;
     final scan = ++_scanId;
+    _recovery = null;
     bool current() => !_disposed && !_mockMode && scan == _scanId;
     _scanResults.clear();
     _setStatus(
@@ -316,6 +325,32 @@ class BleController extends ChangeNotifier {
         }
       }
       if (notifyChar == null) {
+        if (_otaTarget != null && services.length == 1) {
+          // A single-bank loader has no telemetry, DIS or battery service.
+          final loader = ++_session;
+          await _releaseLink(disconnectDevice: true);
+          if (_disposed || loader != _session) return;
+          if (!afterOta && !kIsWeb && Platform.isIOS && !device.isConnected) {
+            final adv = _scanResults
+                .where((r) => r.device == device)
+                .firstOrNull;
+            final saved = await OtaUpdater.pending(
+              device.remoteId.str,
+              adv?.advertisementData.msd ?? const [],
+            );
+            if (_disposed || loader != _session) return;
+            _recovery = saved;
+          }
+          _setStatus(
+            DeviceStatus(
+              deviceName: _status.deviceName,
+              lastError: _recovery == null
+                  ? '胸带处于升级模式，无法采集。请保持供电，用原升级包恢复。如无法继续，请联系维护者有线恢复。'
+                  : '胸带处于升级模式。请保持供电，核对上次的升级包。',
+            ),
+          );
+          return;
+        }
         throw StateError('未找到通知特征 $kNotifyCharacteristicUuid');
       }
       // The debug frame needs ATT MTU >= 44. iOS negotiates automatically.
@@ -437,7 +472,7 @@ class BleController extends ChangeNotifier {
     }
 
     var busy = false;
-    Future<void> tick() async {
+    Future<void> tick({bool initial = false}) async {
       if (!current()) return;
       // 2111 normally arrives every 200 ms. Loss of the debug stream is
       // unknown, distinct from a fresh frame reporting no incoming BPM.
@@ -446,14 +481,14 @@ class BleController extends ChangeNotifier {
         _frameAge.stop();
         _setStatus(_status.withoutLiveFrame());
       }
-      if (busy || _exportSession == session) return;
+      if (busy || _exportSession == session || (_upgrading && !initial)) return;
       busy = true;
       await poll().whenComplete(() => busy = false);
     }
 
     if (!current()) return;
     _telemetryTimer = Timer.periodic(const Duration(seconds: 3), (_) => tick());
-    await tick();
+    await tick(initial: true);
   }
 
   void _onNotify(List<int> value) {
@@ -564,7 +599,7 @@ class BleController extends ChangeNotifier {
   }
 
   /// Single-bank OTA reboots into a loader that may change its BLE address.
-  /// Only the SDK reconnects to that loader. Read 2A26 from the original
+  /// The native updater manages that link. Read 2A26 from the original
   /// application endpoint after the SDK reports completion.
   Future<String?> upgradeFirmware(
     OtaTarget target,
@@ -634,37 +669,112 @@ class BleController extends ChangeNotifier {
       if (_disposed || _session != handoff || device.isConnected) {
         throw const OtaException('未能安全切换到升级连接，请重新连接设备。');
       }
-      await OtaUpdater().install(target.deviceId, package, progress);
-      progress(OtaPhase.restarting, null);
-      await Future<void>.delayed(const Duration(seconds: 2));
-      if (_disposed || _session != handoff) return null;
-      for (var attempt = 0; attempt < 3 && !_disposed; attempt++) {
-        progress(OtaPhase.restoring, null);
-        await _connect(device, afterOta: true, progress: progress);
-        if (_disposed) return null;
-        if (_device == device &&
-            device.isConnected &&
-            _status.connection == ConnectionStateUi.connected) {
-          // An upgrade can introduce 2131 on a previously unregistered unit.
-          if (_identityChar != null && updateIdentity == null) {
-            throw const OtaException('重连后无法读取升级状态，请重新连接并核对版本。');
+      try {
+        await OtaUpdater().install(target.deviceId, package, progress);
+      } on OtaPreflightException catch (error) {
+        if (!_disposed && _session == handoff) {
+          progress(OtaPhase.restoring, null);
+          await _connect(device, afterOta: true, progress: progress);
+          final restored = otaTarget;
+          if (!_disposed &&
+              restored != null &&
+              restored.deviceId == target.deviceId &&
+              device.isConnected &&
+              status.connection == ConnectionStateUi.connected &&
+              status.firmwareVersion == revision &&
+              updateModel == model &&
+              updateIdentity == identity &&
+              (_identityChar == null || identity != null)) {
+            throw OtaRetryReady('${error.message}。已重新连接原设备，请确认后重试。', restored);
           }
-          final error =
-              FirmwarePolicy.modelBlock(updateModel) ??
-              FirmwarePolicy.profileBlock(updateIdentity);
-          if (error != null) throw OtaException(error);
-          if (_status.firmwareVersion != null) return _status.firmwareVersion;
         }
-        if (attempt < 2) await Future<void>.delayed(const Duration(seconds: 2));
+        rethrow;
       }
-      return null;
+      return await _restoreAfterOta(
+        device,
+        handoff,
+        progress,
+        package.versionHint,
+        package.sha256Hex,
+      );
     } finally {
       _upgrading = false;
       if (!_disposed) notifyListeners();
     }
   }
 
+  Future<String?> resumeFirmware(
+    OtaRecovery record,
+    OtaProgress progress,
+  ) async {
+    if (_disposed ||
+        _mockMode ||
+        _upgrading ||
+        _exportSession != null ||
+        _device != null ||
+        _recovery != record ||
+        kIsWeb ||
+        !Platform.isIOS) {
+      throw const OtaException('升级连接已变化，请重新扫描原设备。');
+    }
+    _upgrading = true;
+    _recovery = null;
+    final handoff = ++_session;
+    try {
+      await OtaUpdater().resume(record, progress);
+      return await _restoreAfterOta(
+        BluetoothDevice.fromId(record.original),
+        handoff,
+        progress,
+        FirmwarePackage.versionFromName(record.name),
+        record.digest,
+      );
+    } finally {
+      _upgrading = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<String?> _restoreAfterOta(
+    BluetoothDevice device,
+    int handoff,
+    OtaProgress progress,
+    String? expected,
+    String digest,
+  ) async {
+    progress(OtaPhase.restarting, null);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (_disposed || _session != handoff) return null;
+    for (var attempt = 0; attempt < 3 && !_disposed; attempt++) {
+      progress(OtaPhase.restoring, null);
+      await _connect(device, afterOta: true, progress: progress);
+      if (_disposed) return null;
+      if (_device == device &&
+          device.isConnected &&
+          _status.connection == ConnectionStateUi.connected) {
+        // An upgrade can introduce 2131 on a previously unregistered unit.
+        if (_identityChar != null && updateIdentity == null) {
+          throw const OtaException('重连后无法读取升级状态，请重新连接并核对版本。');
+        }
+        final error =
+            FirmwarePolicy.modelBlock(updateModel) ??
+            FirmwarePolicy.profileBlock(updateIdentity);
+        if (error != null) throw OtaException(error);
+        final version = _status.firmwareVersion;
+        if (version != null) {
+          if (!kIsWeb && Platform.isIOS && version == expected) {
+            await OtaUpdater.verified(device.remoteId.str, digest);
+          }
+          return version;
+        }
+      }
+      if (attempt < 2) await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    return null;
+  }
+
   Future<void> _releaseLink({required bool disconnectDevice}) {
+    _recovery = null;
     _otaTarget = null;
     _batteryLevel = null;
     _identityChar = null;
