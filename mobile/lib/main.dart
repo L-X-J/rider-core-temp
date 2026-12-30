@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icxl_rtemp_companion/app_info.dart';
 import 'package:icxl_rtemp_companion/ble/ble_controller.dart';
 import 'package:icxl_rtemp_companion/ota/firmware_import.dart';
 import 'package:icxl_rtemp_companion/theme/app_theme.dart';
@@ -6,17 +7,17 @@ import 'package:icxl_rtemp_companion/ui/scan_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const IcxlRtempApp());
+  runApp(const OcbtApp());
 }
 
-class IcxlRtempApp extends StatefulWidget {
-  const IcxlRtempApp({super.key});
+class OcbtApp extends StatefulWidget {
+  const OcbtApp({super.key});
 
   @override
-  State<IcxlRtempApp> createState() => _IcxlRtempAppState();
+  State<OcbtApp> createState() => _OcbtAppState();
 }
 
-class _IcxlRtempAppState extends State<IcxlRtempApp> {
+class _OcbtAppState extends State<OcbtApp> {
   late final BleController _controller;
 
   @override
@@ -34,7 +35,7 @@ class _IcxlRtempAppState extends State<IcxlRtempApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'ICXL-RTemp',
+      title: appName,
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       themeMode: ThemeMode.light,

@@ -1,10 +1,16 @@
 # 单 M601 温度算法研究、实现与验证记录
 
-> 本文是 Rider CoreTemp 单 M601 温度链路的长期算法记录和维护入口。代码、参数、数据集、验证报告或论文证据发生变化时，先更新本文，再修改发布策略。
+> 本文是 OpenCoreBodyTemp 单 M601 温度链路的长期算法记录和维护入口。代码、参数、数据集、验证报告或论文证据发生变化时，先更新本文，再修改发布策略。
 
-## 0. 当前固件 0.6.0 与 Core V2
+## 0. 当前固件 0.6.2 与 Core V2
 
-当前 Firmware Revision 为 `0.6.0`。本版加入[升级兼容性核验](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#升级兼容性)，采样、预热和算法参数保持不变。0.5.0 引入的[设备循环日志](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#设备循环日志)每 5 秒取可信皮温和已发布核心估值，重复的分钟估值不代表新的模型更新。
+当前 Firmware Revision 为 `0.6.2`。本次将固件名和蓝牙广播名统一为 `OCBT-T1`，沿用 0.6.1 的测温逻辑、Core V2 模型与日志格式。
+
+12 月 29 日记录按第 26 段减 981 秒对齐，实际骑行 945 秒，189 条里皮温 15 条、Core 0 条。第 79 秒失效时为 81 BPM。旧记录缺原始温度和佩戴状态，不能认定是高心率、硬件或特定滤波路径导致。原 C 实现对 33.70 → 33.55°C 阶跃在第 63 次采样进入疑似脱落，至第 960 次仍未恢复。修正后相同输入在第 107 次恢复可信皮温，仍须完成 Core 预热。
+
+**佩戴复核。** 保留中值、Q8 EWMA、快速下降门限 −1.80°C/min、至少 5 样本与累计 0.50°C 的确认门限及低温驻留保护。小幅下降后，滤波值须高于 31.50°C。连续 10 个样本稳定在窗口起点 ±0.02°C 内，或连续 5 个样本回到下降前水平及以上且没有再降温，才退出疑似状态并从头确认 30 个连续有效样本。期间保留原降温参考，继续下降达到确认门限仍锁定。确认脱落后必须在典型接触范围、不低于脱落前参考温度减 0.75°C 并从低点回升至少 0.15°C，连续 5 次后重新确认接触。通信错误和过期会打断确认，不解除已坐实的脱落。这些是针对阶跃和稳定平台的工程初值，按约 1 Hz 采样，未据本次缺失段拟合，仍需实物标定。
+
+[LOG2](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#设备循环日志) 记录原始读数、接触和发布结果、心率参与情况、预热秒数及最近一次中断原因。Core V2 系数、初始值、冷启动门槛和 0.6.0 的分区兼容性核验不变。
 
 0.4.0 调整片内充电板的 BLE 发射档位和指示灯，在 [v2 调试帧](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#充电状态) 偏移 36 的高四位增加充电状态。该状态不参与佩戴判定、温度估算和发布。模型版本仍为 2，采样周期、心率有效期和预热条件沿用 0.3.0。
 
@@ -170,14 +176,16 @@ temperature_centi = round_to_nearest(temperature_c * 100)
 | `RIDER_TEMP_FILTER_EWMA_ALPHA_Q8` | `64` | Q8 = 0.25 | EWMA 响应系数 |
 | `RIDER_TEMP_FILTER_TRUSTED_SAMPLES` | `30` | 样本数 | 连续有效接触达到后建立可信皮温，约 30 秒 |
 | `RIDER_TEMP_FILTER_TYPICAL_SAMPLES` | `5` | 样本数 | 典型贴肤证据与确认脱落后的恢复计数；不提前建立可信皮温 |
-| `RIDER_TEMP_FILTER_TYPICAL_MIN/MAX_CENTI` | `3200/4000` | 0.01°C | 典型胸部贴肤证据窗 `32~40°C`，不是生理有效范围 |
-| `RIDER_TEMP_FILTER_MAX_GAP_SAMPLES` | `3` | 序号间隔 | 大于此值不桥接历史 |
+| `RIDER_TEMP_FILTER_TYPICAL_MIN/MAX_CENTI` | `3350/4100` | 0.01°C | 典型胸部贴肤证据窗 `33.5~41°C`，不是生理有效范围 |
+| `RIDER_TEMP_FILTER_MAX_GAP_SAMPLES` | `1` | 序号间隔 | 大于此值不桥接历史 |
 | `RIDER_TEMP_STALE_AFTER_TICKS` | `3` | 调度 tick | 无新序号约 3 秒后进入陈旧 |
 | `RIDER_TEMP_FILTER_SLOPE_LIMIT_CPM` | `150` | 0.01°C/min | 超过后质量降为 Fair |
 | `RIDER_TEMP_FILTER_DETACH_SLOPE_CPM` | `-180` | 0.01°C/min | 滤波信号快速下降时启动脱离候选 |
-| `RIDER_TEMP_FILTER_DETACH_CONFIRM_SAMPLES` | `5` | 样本数 | 候选持续且无明显回升的确认时长，约 5 秒 |
+| `RIDER_TEMP_FILTER_DETACH_CONFIRM_SAMPLES` | `5` | 样本数 | 候选达到累计降幅的最短确认时长，约 5 秒 |
 | `RIDER_TEMP_FILTER_DETACH_MIN_DROP_CENTI` | `50` | 0.01°C | 脱离确认所需的最小累计下降，0.50°C |
-| `RIDER_TEMP_FILTER_DETACH_RECOVERY_SLOPE_CPM` | `30` | 0.01°C/min | 达到 0.30°C/min 回升时取消候选 |
+| `RIDER_TEMP_FILTER_REVIEW_SAMPLES` | `10` | 样本数 | 疑似脱落后的稳定复核 |
+| `RIDER_TEMP_FILTER_PLATEAU_CENTI` | `2` | 0.01°C | 相对本次复核起点的双向容差 |
+| `RIDER_TEMP_FILTER_REWARM_CENTI` | `15` | 0.01°C | 确认脱落后相对低点的最小回升 |
 | `RIDER_TEMP_FILTER_REATTACH_MARGIN_CENTI` | `75` | 0.01°C | 确认脱落后须回到脱落前峰值 0.75°C 范围内 |
 
 ### 5.2 中值、EWMA 和斜率
@@ -201,14 +209,14 @@ slope_centi_per_min = (f[n] - f[n-1]) * 60 / sequence_gap
 
 | 状态 | 进入条件 | 输出行为 | 离开条件 |
 |---|---|---|---|
-| `NO_DEVICE` | presence 失败或传感器不可用 | 全部温度无效；不通知、不广播 | 新的有效总线样本 |
+| `NO_DEVICE` | presence 失败或传感器不可用 | CORE 报无效，广播省略温度 | 新的有效总线样本 |
 | `NOT_WORN` | 样本低于 `30°C` 或高于 `45°C` | 清空滤波历史；不进入平均值 | 新样本回到窗口并重新预热 |
-| `CONTACT_SETTLING` | 样本连续落在 `30~45°C` 保护窗，但有效接触少于 30 个样本 | 保留 Contact 诊断；Skin/Core Notification 均不发布 | 第 30 个连续有效样本进入 `SKIN_TRUSTED`；任一无效/断序会重置 |
+| `CONTACT_SETTLING` | 样本连续落在 `30~45°C` 保护窗，但有效接触少于 30 个样本 | 保留 Contact 诊断；CORE 省略 Skin，Core 无效 | 第 30 个连续有效样本进入 `SKIN_TRUSTED`；任一无效/断序会重置 |
 | `SKIN_TRUSTED` | 连续 30 个有效接触样本，资格锁存在当前佩戴 episode | 约 1 Hz 发布可信 Skin；Core 是否可用由独立状态机决定 | 无效样本、未佩戴、长间隔、stale 或脱落候选 |
-| `DETACH_SUSPECTED` | 斜率达到 `-1.80°C/min` 即进入候选；连续至少 5 个样本无明显回升且累计下降 `0.50°C` 后锁存脱落 | 候选开始即暂停可信 Skin/Core；未确认时保留历史为 `HOLD`，确认后清空 episode | 未确认候选遇到 `+0.30°C/min` 回升可恢复；确认后需连续 5 个 `32~40°C` 样本且回到脱落前峰值 0.75°C 内，再进入新的 `CONTACT_SETTLING` |
-| `STALE` | 序号长间隔，或约 3 秒没有新序号 | 清空派生时间线；读值为哨兵/NaN | 新样本到达后重新进入 `CONTACT_SETTLING` |
+| `DETACH_SUSPECTED` | 快速下降进入候选，至少 5 个样本且累计下降 0.50°C 时锁定，可信后持续低温也会锁定 | 立即撤销 Skin/Core，重置 V2。未锁定时仍可读滤波接触温度 | 小幅变化需复核稳定平台或持续回升，再确认接触。锁定后需 5 个符合回温和接触条件的样本再确认，见第 0 节 |
+| `STALE` | 跳号、重复、倒序或约 3 秒无新样本 | 清空派生数据，停止发布有效温度 | 再次接触确认，已经锁定的脱落仍需回温证据 |
 
-无效样本会清空历史；不会用最后一个值填补缺口。快速下降候选期间冻结 Core 模型，不把候选样本写入模型；确认脱离后清空 Core 历史和皮温字段。Core 模型和滤波历史在 `STALE` 后也必须重新初始化。头文件仍保留 `WARMING`/`STABLE` 兼容宏，分别映射到 `CONTACT_SETTLING`/`SKIN_TRUSTED`，新代码和新日志不得继续用旧名称表达 Core 是否准备完成。
+无效样本不会沿用上次温度。V2 的 `HOLD` 表示暂停输出，疑似脱落即清空连续心率观测，恢复后重新预热。头文件仍保留 `WARMING`/`STABLE` 兼容宏，分别映射到 `CONTACT_SETTLING`/`SKIN_TRUSTED`，新代码和新日志不得继续用旧名称表达 Core 是否准备完成。
 
 板载诊断 LED 将两个状态机共同映射为可观察反馈：LED2 绿色只有在 `SKIN_TRUSTED + Core READY + FRESH + status=OK` 且实验 Core 正在导出时常亮；`CONTACT_SETTLING` 或 Core 五分钟预热时慢闪；无设备时快闪。LED3 蓝色继续提示 CRC、范围和未佩戴/脱离异常。LED 状态只用于调试，不改变 BLE 门控。
 
@@ -314,7 +322,7 @@ CORE 温度帧为变长帧，字段按 Flags 顺序排列：
 - 核心不可用时使用 NaN mantissa `0x007FFFFF`，指数为 0；
 - 影子模式不会把接触温度映射成标准核心温度；
 - `0x2A1D` 独立返回 Temperature Type；
-- 通知节拍约 10 秒，读取路径仍可返回当前哨兵值。
+- 0.6.1 使用 Indicate，CCCD 为 `02 00`，flags 为 0。有效时约 10 秒一次，该订阅从有效转无效时只发一次 NaN。
 
 ### 7.3 广播与平均值
 
@@ -400,7 +408,7 @@ invalid_predictions == 0
 | 单点尖峰 | 中值/EWMA 抑制 | 不产生同幅核心跳变 |
 | 序号重复/间隔过长 | `STALE` | 不桥接缺失，恢复后重新预热 |
 | 连续约 3 秒无新序号 | `STALE` | 上一稳定值不再可发布 |
-| 快速下降且 5 秒无回升 | `DETACH_SUSPECTED` | 下降累计至少 `0.50°C` 后确认；冻结核心模型并使 Skin/Core 无效 |
+| 快速下降且 5 秒无回升 | `DETACH_SUSPECTED` | 下降累计至少 `0.50°C` 后确认，V2 在候选时已重置并使 Skin/Core 无效 |
 | 脱离后重新贴肤 | 连续 5 个 `32~40°C` 样本且回到脱落前峰值 0.75°C 内，再进入 `CONTACT_SETTLING` | 清空旧历史，重新完成 30 秒可信皮温和 5 分钟 Core 预热 |
 | 五个典型皮肤样本 | 中值窗口填满，仍为 `CONTACT_SETTLING` | 不得提前发布 Skin 或更新 Core |
 | 连续 30 个有效接触样本 | 第 30 个样本进入 `SKIN_TRUSTED` | 自定义 CORE 开始约 1 Hz 带可信 Skin；Core 仍为 `0x7FFF` |
@@ -468,7 +476,7 @@ git diff --check
 1. [GT-M601 柔性温度传感器模块手册](../doc/ICXL-CoreTemp-Ride/GT-M601柔性温度传感器模块手册/GT-M601柔性温度传感器模块手册.md)：单点传感器指标、模块串口 ASCII 格式、传感器单总线说明入口。注意：该手册没有给出完整 M601 芯片 CRC 多项式和全部寄存器时序。
 2. [`temp_sample/M601(1).c`](<../doc/ICXL-CoreTemp-Ride/temp_sample/M601(1).c>)：仓库内 1-Wire 示例，使用 `0xCC/0x44`、15 ms、`0xCC/0xBE`、9 字节 scratchpad 和 `raw/256+40` 换算。
 3. [CORE2 BLE 协议说明](./ble-compatibility.md)：CORE 变长帧、Flags、皮肤字段、Quality & State、Control Point `0x13`、HTS NaN 和广播字段约束。
-4. [Rider CoreTemp 模块说明](../apps/rider_core_temp/README.md)：PB7/J12 所有权、参数位置、日志格式、构建和硬件验收入口。
+4. [OpenCoreBodyTemp 模块说明](../apps/rider_core_temp/README.md)：PB7/J12 所有权、参数位置、日志格式、构建和硬件验收入口。
 
 ### 12.2 公开论文与综述
 

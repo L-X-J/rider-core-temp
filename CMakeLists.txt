@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(RiderCoreTemp LANGUAGES C)
+project(OpenCoreBodyTemp LANGUAGES C)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -77,7 +77,7 @@ file(GLOB_RECURSE JL_RIDER_INDEX_SOURCES CONFIGURE_DEPENDS
 )
 
 if(NOT JL_RIDER_INDEX_SOURCES)
-    message(FATAL_ERROR "No AC632N Rider CoreTemp sources found for CLion indexing")
+    message(FATAL_ERROR "No AC632N OpenCoreBodyTemp sources found for CLion indexing")
 endif()
 
 add_library(ac632n_rider_core_temp_indexing STATIC EXCLUDE_FROM_ALL ${JL_RIDER_INDEX_SOURCES})

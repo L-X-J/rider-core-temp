@@ -67,7 +67,7 @@ void main() {
             current: old,
             profile: null,
             target: target,
-            boardHint: 'v004',
+            modelHint: 'OCBT-T1',
           ),
           contains('有线'),
         );
@@ -79,24 +79,41 @@ void main() {
           current: '0.6.0',
           profile: FirmwarePolicy.identity,
           target: target,
-          boardHint: 'v004',
+          modelHint: 'OCBT-T1',
         ),
         isNotNull,
       );
     }
-    for (final profile in [
-      null,
-      'RCT1:factory',
-      'RCT1:legacy',
-      'RCT1:unverified',
-    ]) {
-      for (final hint in [null, 'v004', 'v003']) {
+    for (final profile in [null, 'RCT1:unverified', FirmwarePolicy.identity]) {
+      expect(
+        FirmwarePolicy.packageBlock(
+          current: '0.6.2',
+          profile: profile,
+          target: '0.7.0',
+          modelHint: 'OCBT-T1',
+        ),
+        isNull,
+      );
+      for (final hint in [null, 'OCBT-T2']) {
+        expect(
+          FirmwarePolicy.packageBlock(
+            current: '0.6.2',
+            profile: profile,
+            target: '0.7.0',
+            modelHint: hint,
+          ),
+          isNotNull,
+        );
+      }
+    }
+    for (final profile in ['RCT1:factory', 'RCT1:legacy', 'RCT1:layout']) {
+      for (final hint in [null, 'OCBT-T1', 'OCBT-T2']) {
         expect(
           FirmwarePolicy.packageBlock(
             current: '0.6.0',
             profile: profile,
             target: '0.7.0',
-            boardHint: hint,
+            modelHint: hint,
           ),
           isNotNull,
         );
@@ -107,7 +124,7 @@ void main() {
         current: '0.3.1-rc.1',
         profile: null,
         target: '0.4.0',
-        boardHint: null,
+        modelHint: null,
       ),
       isNull,
     );
@@ -171,9 +188,9 @@ void main() {
       (feed.add('android-9.0.0-90')['assets'] as List).removeAt(1);
       feed.add('android-9.0.0-9');
       feed.add('firmware-v004-0.9.9');
-      feed.add('firmware-v004-0.13.0', fields: {'board': 'v003'});
-      feed.add('firmware-v004-0.12.0', fields: {'partition': 'other'});
-      feed.add('firmware-v004-0.11.0', fields: {'minimumVersion': '0.10.0'});
+      feed.add('firmware-OCBT-T1-0.13.0', fields: {'model': 'OCBT-T2'});
+      feed.add('firmware-OCBT-T1-0.12.0', fields: {'partition': 'other'});
+      feed.add('firmware-OCBT-T1-0.11.0', fields: {'minimumVersion': '0.10.0'});
       feed.entries.addAll(
         List.filled(100, {
           'tag_name': 'snapshot',
@@ -181,7 +198,7 @@ void main() {
           'prerelease': false,
         }),
       );
-      feed.add('firmware-v004-0.10.0');
+      feed.add('firmware-OCBT-T1-0.10.0');
       feed.add('android-2.0.0-10');
       expect((await feed.repo.android(installed))!.tag.code, 10);
       expect(
@@ -199,21 +216,55 @@ void main() {
         await feed.repo.firmware('0.15.0', FirmwarePolicy.identity),
         isNull,
       );
-      expect(ReleaseTag.parse('firmware-v004-0.11.0-rc.1'), isNull);
+      expect(ReleaseTag.parse('firmware-OCBT-T1-0.11.0-rc.1'), isNull);
       expect(ReleaseTag.parse('firmware-v003-0.11.0'), isNull);
+      expect(ReleaseTag.parse('firmware-OCBT-T2-0.11.0'), isNull);
     },
   );
 
   test(
-    'unknown hardware, version or partition cannot query an online image',
+    'firmware tags require matching target metadata and asset names',
+    () async {
+      final feed = Feed()
+        ..add('firmware-OCBT-T1-0.12.0', fields: {'schema': 1})
+        ..add('firmware-v004-0.11.0', fields: {'schema': 2})
+        ..add('firmware-OCBT-T1-0.10.0', fields: {'board': 'v004'})
+        ..add('firmware-OCBT-T1-0.9.0', fields: {'model': null})
+        ..add('firmware-OCBT-T1-0.8.0', fileName: 'OCBT-T2-0.8.0.ufw')
+        ..add('firmware-v004-0.7.3', fields: {'board': 'v003'})
+        ..add('firmware-v004-0.7.2', fields: {'model': 'OCBT-T2'})
+        ..add('firmware-v004-0.7.1', fileName: 'OCBT-T1-0.7.1.ufw')
+        ..add('firmware-v004-0.7.0');
+      final legacy = await feed.repo.firmware('0.6.2', 'RCT1:unverified');
+      expect(legacy?.name, 'rider-core-temp-v004-0.7.0.ufw');
+      final transitional = Feed()
+        ..add('firmware-v004-0.6.2', fileName: 'OCBT-T1-v004-0.6.2.ufw');
+      expect(
+        (await transitional.repo.firmware('0.6.1', null))?.name,
+        'OCBT-T1-v004-0.6.2.ufw',
+      );
+    },
+  );
+
+  test('online updates accept missing or unverified registration', () async {
+    final feed = Feed()..add('firmware-OCBT-T1-0.7.0');
+    for (final profile in [null, 'RCT1:unverified']) {
+      final release = await feed.repo.firmware('0.6.2', profile);
+      expect(release?.tag.version, '0.7.0');
+      expect(release!.firmwareBlock('0.6.2', profile), isNull);
+      expect(release.firmwareBlock('0.7.0', profile), isNotNull);
+      expect(release.firmwareBlock('0.4.9', profile), isNotNull);
+    }
+  });
+
+  test(
+    'incompatible hardware, malformed profile or unknown version blocks online updates',
     () async {
       final feed = Feed();
       for (final id in [
-        null,
         'RCT1:layout',
         'RCT1:factory',
         'RCT1:legacy',
-        'RCT1:unverified',
         'v004',
         'RCT1:v004:rlog64-v1\x00',
       ]) {
@@ -245,7 +296,7 @@ void main() {
       ]) {
         expect(GitHubHttp.trustedRedirect(Uri.parse(url)), isFalse);
       }
-      final safe = Feed()..add('firmware-v004-0.7.0');
+      final safe = Feed()..add('firmware-OCBT-T1-0.7.0');
       final release = (await safe.repo.firmware(
         '0.6.0',
         FirmwarePolicy.identity,
@@ -302,7 +353,7 @@ void main() {
   test(
     'corrupt, truncated, oversized, interrupted, wrong format or cancelled downloads fail closed',
     () async {
-      final feed = Feed()..add('firmware-v004-0.7.0');
+      final feed = Feed()..add('firmware-OCBT-T1-0.7.0');
       final release = (await feed.repo.firmware(
         '0.6.0',
         FirmwarePolicy.identity,
@@ -323,7 +374,8 @@ void main() {
         OnlineFirmwareSource(feed.repo.http, release, Download()).select(),
         failed,
       );
-      final bad = Feed()..add('firmware-v004-0.7.0', data: List.filled(512, 1));
+      final bad = Feed()
+        ..add('firmware-OCBT-T1-0.7.0', data: List.filled(512, 1));
       final wrong = (await bad.repo.firmware(
         '0.6.0',
         FirmwarePolicy.identity,

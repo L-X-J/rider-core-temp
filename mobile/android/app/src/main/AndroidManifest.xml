@@ -22,7 +22,7 @@
 
     <application
         android:usesCleartextTraffic="false"
-        android:label="ICXL RTemp"
+        android:label="OCBT"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <receiver android:name=".InstallStatusReceiver" android:exported="false"/>

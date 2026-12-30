@@ -1,7 +1,8 @@
+import 'package:icxl_rtemp_companion/app_info.dart';
 import 'package:icxl_rtemp_companion/ota/compatibility.dart';
 import 'package:icxl_rtemp_companion/ota/firmware.dart';
 
-const repository = 'L-X-J/rider-core-temp';
+const repository = 'L-X-J/OpenCoreBodyTemp';
 const androidPackage = 'com.icxl.icxl_rtemp_companion';
 const releaseSigner =
     '4c314a4fc876b0e8a92789d26a029e43c7d68e2f36e91e28cd08098bdce14302';
@@ -39,10 +40,16 @@ class ReleaseTag implements Comparable<ReleaseTag> {
   final FirmwareVersion number;
   final int? code;
   Product get product => code == null ? Product.firmware : Product.android;
+  static const _legacyPrefix = 'firmware-${FirmwarePolicy.legacyBoard}-';
+  bool get legacyFirmware => name.startsWith(_legacyPrefix);
+  int get manifestSchema =>
+      product == Product.firmware && !legacyFirmware ? 2 : 1;
 
   static ReleaseTag? parse(Object? raw) {
     if (raw is! String || raw.length > 120) return null;
-    const prefix = 'firmware-${FirmwarePolicy.board}-';
+    final prefix = raw.startsWith(_legacyPrefix)
+        ? _legacyPrefix
+        : 'firmware-$deviceModel-';
     final android = RegExp(
       r'^android-([0-9.]+)-([1-9][0-9]{0,9})$',
     ).firstMatch(raw);
@@ -125,7 +132,7 @@ class Candidate {
   Release? validate(Object? json) {
     if (json is! Map ||
         json['schema'] is! int ||
-        json['schema'] != 1 ||
+        json['schema'] != tag.manifestSchema ||
         json['product'] != tag.product.name ||
         json['version'] != tag.version) {
       return null;
@@ -169,6 +176,15 @@ class Candidate {
       return Release._(tag, asset, hash, notes, minSdk: json['minSdk'] as int);
     }
     final min = json['minimumVersion'];
+    final oldSuffix = '${FirmwarePolicy.legacyBoard}-${tag.version}.ufw';
+    final matchesTarget = tag.legacyFirmware
+        ? json['board'] == FirmwarePolicy.legacyBoard &&
+              !json.containsKey('model') &&
+              (name == '$deviceModel-$oldSuffix' ||
+                  name == 'rider-core-temp-$oldSuffix')
+        : json['model'] == deviceModel &&
+              !json.containsKey('board') &&
+              name == '$deviceModel-${tag.version}.ufw';
     final floor = min is String
         ? FirmwareVersion.parse(min, stable: true)
         : null;
@@ -176,11 +192,10 @@ class Candidate {
         floor.compareTo(FirmwarePolicy.boundary) < 0 ||
         tag.number.compareTo(floor) <= 0 ||
         json['method'] != FirmwarePolicy.method ||
-        json['board'] != FirmwarePolicy.board ||
+        !matchesTarget ||
         json['partition'] != FirmwarePolicy.partition ||
         asset.size < 192 ||
-        asset.size > FirmwarePackage.maxBytes ||
-        name != 'rider-core-temp-${FirmwarePolicy.board}-${tag.version}.ufw') {
+        asset.size > FirmwarePackage.maxBytes) {
       return null;
     }
     return Release._(tag, asset, hash, notes, minimum: min as String);
@@ -218,7 +233,7 @@ class Release {
         current: current,
         profile: profile,
         target: tag.version,
-        boardHint: FirmwarePolicy.board,
+        modelHint: deviceModel,
         onlineMinimum: minimum,
       );
 }

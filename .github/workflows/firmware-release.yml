@@ -35,7 +35,7 @@ jobs:
         run: python3 scripts/release-changes.py firmware
 
   firmware:
-    name: Test and package AC6321A4 · v004
+    name: Test and package AC6321A4 · OCBT-T1
     needs: changes
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/master' &&
@@ -57,6 +57,7 @@ jobs:
             include_lib
             scripts
             tools
+            mobile/test/fixtures
       - name: Test firmware contracts and calibration on the host
         run: |
           cc --version
@@ -70,17 +71,17 @@ jobs:
             libxrender1 libx11-xcb1 libxcb-randr0 libxext6
       - name: Download and verify the Jieli compiler and packaging tools
         run: ./scripts/setup-jieli.sh
-      - name: Compile v004 and package FW and UFW offline
+      - name: Compile OCBT-T1 and package FW and UFW offline
         run: ./scripts/build-firmware.sh
       - name: Upload firmware and checksums
         id: packaged
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rider-core-temp-firmware-v004
+          name: OCBT-T1-firmware
           path: |
-            dist/firmware/rider-core-temp-v004-*.elf
-            dist/firmware/rider-core-temp-v004-*.fw
-            dist/firmware/rider-core-temp-v004-*.ufw
+            dist/firmware/OCBT-T1-[0-9]*.elf
+            dist/firmware/OCBT-T1-[0-9]*.fw
+            dist/firmware/OCBT-T1-[0-9]*.ufw
             dist/firmware/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
@@ -88,9 +89,9 @@ jobs:
         working-directory: dist/firmware
         run: |
           {
-            echo '### Rider CoreTemp · AC6321A4 · v004'
+            echo '### OCBT-T1 · AC6321A4'
             version=$(awk -F'"' '/^#define RIDER_CORE_TEMP_FIRMWARE_VERSION / {print $2}' ../../apps/rider_core_temp/include/rider_core_temp.h)
-            echo "Firmware v004 $version · $GITHUB_SHA"
+            echo "OCBT-T1 $version · $GITHUB_SHA"
             echo 'DC/DC boards with on-chip charging only. Use the .ufw file for the app.'
             echo '```text'
             cat SHA256SUMS
@@ -100,7 +101,7 @@ jobs:
   publish:
     needs: firmware
     if: >-
-      github.repository == 'L-X-J/rider-core-temp' && github.event_name == 'push' &&
+      github.repository == 'L-X-J/OpenCoreBodyTemp' && github.event_name == 'push' &&
       github.ref == 'refs/heads/master' && needs.firmware.result == 'success'
     permissions:
       contents: write

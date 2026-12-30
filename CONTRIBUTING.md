@@ -1,6 +1,6 @@
-# 参与 Rider CoreTemp
+# 参与 OpenCoreBodyTemp
 
-欢迎提交中文或英文反馈。先看[项目首页](README.md)和[硬件版本](hardware/pcb/)，确认PCB 版本、固件和 App 版本。维护者可在 [Actions](https://github.com/L-X-J/rider-core-temp/actions) 对照同一提交的构建结果。
+欢迎提交中文或英文反馈。先看[项目首页](README.md)和[硬件版本](hardware/pcb/)，确认PCB 版本、固件和 App 版本。维护者可在 [Actions](https://github.com/L-X-J/OpenCoreBodyTemp/actions) 对照同一提交的构建结果。
 
 ## 反馈问题
 
@@ -26,7 +26,7 @@ python3 -B -m unittest discover -s tools -p 'test_rider_*.py' -v
 
 ## 提交变更
 
-- 一个 PR 解决一个明确问题。创建 PR 时请核对目标仓库为 `L-X-J/rider-core-temp`，并选择包含该功能的基线分支。
+- 一个 PR 解决一个明确问题。创建 PR 时请核对目标仓库为 `L-X-J/OpenCoreBodyTemp`，并选择包含该功能的基线分支。
 - 涉及固件源码、板级或固件构建配置的推送，按[版本规则](AGENT.md)提前递增 [RIDER_CORE_TEMP_FIRMWARE_VERSION](apps/rider_core_temp/include/rider_core_temp.h)，不得复用已烧录的版本。同步固件说明、调试文档和[算法记录](docs/algorithm.md)。
 - 变更 BLE 帧、日志或 OTA 时，说明兼容范围、失败行为、恢复路径和设备端验证。App 与固件独立发版，不能用 App 版本代替设备版本。
 - 说明实际运行的命令及结果。主机模拟、编译、离线打包、实机和装配证据分别列出。请勿提交本地路径、凭据、个人日志、IDE 缓存或新的构建产物。

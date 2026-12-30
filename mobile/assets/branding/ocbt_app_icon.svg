@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+  <title>OCBT</title>
+  <rect width="100" height="100" fill="#A3DCCB"/>
+  <!-- The wheel carries the scale, as in the live temperature dial. -->
+  <path fill="#1D2221" d="M50 19.5a62.5 62.5 0 1 1 0 125a62.5 62.5 0 1 1 0 -125Z"/>
+  <path fill="#CF965A" d="M50 28a54 54 0 1 1 0 108a54 54 0 1 1 0 -108Z"/>
+  <path fill="#F3F7F5" d="M50 42a40 40 0 1 1 0 80a40 40 0 1 1 0 -80Z"/>
+  <path fill="#A3DCCB" d="M50 46a36 36 0 1 1 0 72a36 36 0 1 1 0 -72Z"/>
+  <path fill="none" stroke="#A3DCCB" stroke-width="2.7" d="M-13.49 83.11L-7.7 79.78M-12.61 71.42L-6.31 69.22M-9.6 60.1L-3 59.09M-4.56 49.52L2.11 49.74M2.33 40.05L8.85 41.49M10.85 32L17 34.62M20.71 25.66L26.27 29.36M31.56 21.24L36.34 25.9M66.31 20.63L67.92 27.11M77.31 24.67L77.7 31.34M87.38 30.67L86.54 37.29M96.17 38.41L94.13 44.77M103.4 47.63L100.22 53.51M108.8 58.03L104.6 63.22M112.21 69.24L107.12 73.58M113.49 80.89L107.7 84.22"/>
+  <path fill="none" stroke="#12241F" stroke-width="4" d="M10.07 77.8L1.77 76.93M15.23 61.92L8 57.75M26.4 49.52L21.49 42.76M73.6 49.52L78.51 42.76M84.77 61.92L92 57.75M89.93 77.8L98.23 76.93"/>
+  <path fill="none" stroke="#12241F" stroke-width="2.52" d="M11.82 69.59L7.2 68.09M20.16 55.13L16.56 51.89M33.67 45.32L31.7 40.89M66.33 45.32L68.3 40.89M79.84 55.13L83.44 51.89M88.18 69.59L92.8 68.09"/>
+  <!-- The thermometer doubles as the fixed pointer at twelve o’clock. -->
+  <path fill="#F3F7F5" stroke="#12241F" stroke-width="4.9" stroke-linejoin="round" d="M40.5 53.13V21.5a9.5 9.5 0 0 1 19 0V53.13a16 16 0 1 1 -19 0Z"/>
+  <path fill="#C93A1E" d="M45.75 56.73V27.25a4.25 4.25 0 0 1 8.5 0V56.73a10.2 10.2 0 1 1 -8.5 0Z"/>
+</svg>

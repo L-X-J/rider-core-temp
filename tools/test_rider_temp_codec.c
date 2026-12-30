@@ -28,6 +28,7 @@ static void test_core_frame_keeps_centi_degree_precision(void)
     uint16_t length;
 
     snapshot.skin_valid = 1;
+    snapshot.data_freshness = RIDER_TEMP_FRESHNESS_FRESH;
     snapshot.skin_temperature_centi = 3650;
     snapshot.quality = RIDER_TEMP_QUALITY_GOOD;
     length = rider_encode_core_temperature_frame(frame, sizeof(frame),
@@ -48,6 +49,7 @@ static void test_core_frame_reports_received_heart_rate(void)
     uint16_t length;
 
     snapshot.skin_valid = 1;
+    snapshot.data_freshness = RIDER_TEMP_FRESHNESS_FRESH;
     snapshot.skin_temperature_centi = 3500;
     snapshot.quality = RIDER_TEMP_QUALITY_GOOD;
     snapshot.heart_rate = 160;
@@ -76,6 +78,7 @@ static void test_core_frame_keeps_skin_during_core_warmup(void)
     uint8_t frame[RIDER_TEMP_CODEC_CORE_FRAME_MAX];
 
     snapshot.skin_valid = 1;
+    snapshot.data_freshness = RIDER_TEMP_FRESHNESS_FRESH;
     snapshot.skin_temperature_centi = 3450;
     snapshot.quality = RIDER_TEMP_QUALITY_GOOD;
     assert(rider_encode_core_temperature_frame(frame, sizeof(frame), 0x7fff,
@@ -91,7 +94,7 @@ static void test_standard_frame_uses_exponent_minus_two(void)
 
     assert(rider_encode_standard_temperature_frame(value, sizeof(value), 1,
                                                    3675) == 5);
-    assert(value[0] == 0x04);
+    assert(value[0] == 0);
     assert(value[1] == 0x5b && value[2] == 0x0e && value[3] == 0x00);
     assert(value[4] == 0xfe);
 
@@ -114,6 +117,7 @@ static void test_debug_frame_has_stable_offsets(void)
     snapshot.contact_valid = 1;
     snapshot.contact_temperature_centi = 3412;
     snapshot.skin_valid = 1;
+    snapshot.data_freshness = RIDER_TEMP_FRESHNESS_FRESH;
     snapshot.skin_temperature_centi = 3525;
     snapshot.core_estimate_valid = 1;
     snapshot.core_temperature_centi = 3675;

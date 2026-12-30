@@ -30,7 +30,7 @@ CORE 2 通过 BLE 提供三种获取核心体温的方式：
 00004200-F366-40B2-AC37-70CCE0AA83B1
 ```
 
-官方 CORE 设备名通常为 `CORE`（可能随设备状态附带后缀），但不建议只通过设备名识别。本项目固件使用产品名 `ICXL-RTemp`，连接端仍应按服务 UUID 识别。
+官方 CORE 设备名通常为 `CORE`（可能随设备状态附带后缀），但不建议只通过设备名识别。本项目固件使用产品名 `OCBT-T1`，OCBT App 1.6.5 起按 `OCBT-` 前缀或完整旧名 `ICXL-RTemp` 筛选广播，连接后按服务 UUID 发现功能。
 
 ### 2.2 广播内容
 
@@ -45,7 +45,7 @@ CORE 2 通过 BLE 提供三种获取核心体温的方式：
 
 官方设备的自定义 CoreTemp Service 128-bit UUID 可能只出现在主动扫描响应中，因此通用扫描端仍建议采用 **active scan**；本项目固件则将该 UUID 放在主广播包中以兼容扫描后立即连接的 Central。
 
-本项目为兼容标准体温码表和 DURA/COROS 的扫描后连接流程，主广播同时包含 Flags、完整 Core 128-bit Service UUID 和 `0x1809`；主动扫描响应包含 `0x1809`、完整产品名 `ICXL-RTemp`，以及有效 Core 候选的 Manufacturer Data。扫描端可以按自己支持的 UUID 自动识别，不能依赖广播名称。
+本项目为兼容标准体温码表和 DURA/COROS 的扫描后连接流程，主广播同时包含 Flags、完整 Core 128-bit Service UUID 和 `0x1809`；主动扫描响应包含 `0x1809`、完整产品名 `OCBT-T1`，以及有效 Core 候选的 Manufacturer Data。码表可以按自己支持的 UUID 自动识别，无需依赖广播名称。
 
 ## 3. GATT 服务总览
 
@@ -178,7 +178,7 @@ bits 3、6–7 为保留位，应为 0。
 | 项目 | UUID | 说明 |
 |---|---|---|
 | Health Thermometer Service | `0x1809` | 标准服务 |
-| Temperature Measurement | `0x2A1C` | Read, Notify；核心温度 |
+| Temperature Measurement | `0x2A1C` | Indicate，核心温度 |
 | Temperature Type | `0x2A1D` | CORE 值为 `0x02`（General） |
 
 ### 5.1 Temperature Measurement 数据
@@ -189,17 +189,13 @@ bits 3、6–7 为保留位，应为 0。
 Flags (1 byte) + Temperature value (4 bytes)
 ```
 
-CORE 的行为：
+固件 0.6.1 采用 [Bluetooth SIG Health Thermometer Service §3.1 和 §3.1.1.4](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/HTS_v1.0/out/en/index-en.html) 的静态类型方案。独立的 `2A1D` 返回 `02`，测量帧不再携带内联类型，摄氏、无时间戳，Flags 为 `00`。有效时指数 −2，约每 10 秒指示一次。已发过有效值的订阅转无效时发一次 `00 FF FF 7F 00`（IEEE 11073 NaN），重新就绪前暂停。各 Central 独立订阅，控制点与 HTS 在同一连接上串行等待确认。
 
-- Flags.bit0：`0` 表示 Celsius；
-- Flags.bit1：`0`，不带时间戳；
-- Flags.bit2：`1`，携带 Temperature Type；
-- 无有效值时发送 IEEE 11073 NaN：`0x007FFFFF`；
-- Rider 保留 Read、Notify 和每个 Central 独立的 CCCD。保持 CORE Connectivity Implementation Notes 表 7 给出的 5 字节和 Flags.bit2=1，并通过 `2A1D` 单独返回类型 `02`。这与要求 bit2 置位后存在内联类型字节的严格 HTS 解码器有兼容性差异，需在目标设备核对。有效时约每 10 秒通知。已收到数值的订阅在失效后收到一次 NaN，再次有效前不重复推送 HTS。
+CORE Connectivity Implementation Notes 表 7 的 Notify 与 5 字节、bit 2 置位示例和标准 HTS 存在差异。旧版只写 `01 00` 或依赖 Read 的客户端需要改用 Indicate。请重新发现服务并在目标码表上验证，保留自定义 `2101` 作为 CORE 主通道。
 
 ### 5.2 连接时序和认证
 
-连接后应先完成服务发现，再读取 Battery Level（如果需要），最后向 `2A1C` 的 `0x2902` 写入 `01 00`。每个 GATT 请求都必须先收到响应，再发送下一条请求或写 CCCD；这是 CORE 官方连接说明特别强调的时序要求。本 Rider 的公开特征权限为 None，不主动要求链路加密或绑定；Security Manager 仅被动响应 Central 发起的无输入/无输出 Just Works 请求，因此不需要 PIN 或人工确认。
+连接后应先完成服务发现，再读取 Battery Level（如果需要），最后向 `2A1C` 的 `0x2902` 写入 `02 00`。每个 GATT 请求都必须先收到响应，再发送下一条请求或写 CCCD；这是 CORE 官方连接说明特别强调的时序要求。本 Rider 的公开特征权限为 None，不主动要求链路加密或绑定；Security Manager 仅被动响应 Central 发起的无输入/无输出 Just Works 请求，因此不需要 PIN 或人工确认。
 
 对于只需在码表显示当前核心温度的场景，此服务通常更容易接入；但它不带皮温、质量、HSI 等信息。
 
@@ -303,7 +299,7 @@ Control Point UUID：
 6. 仅需要粗略实时数值、且不希望保持连接时，解析厂商广播数据中的 `Beacon Temperature`。
 7. 断连、空帧、RFU bits 非零或长度不足的帧应丢弃并记录诊断信息，不应将异常数据展示为体温。
 
-Rider 固件的可信皮温独立于心率。预热或失去新鲜心率时 CORE 核心字段为 `0x7FFF`，HTS Read 为 NaN。客户端应排除缺失窗口，仅对有效值统计。核心温度约每分钟有新的估值；约 1 Hz 的 CORE 通知可能重复携带同一估值。V2 的实验输出未经骑行参考核心温度验证。
+Rider 固件的可信皮温独立于心率。预热或失去新鲜心率时 CORE 核心字段为 `0x7FFF`，HTS 由有效变无效时指示一次 NaN。客户端应排除缺失窗口，仅对有效值统计。核心温度约每分钟有新的估值；约 1 Hz 的 CORE 通知可能重复携带同一估值。V2 的实验输出未经骑行参考核心温度验证。
 
 ## 10. 参考资料
 

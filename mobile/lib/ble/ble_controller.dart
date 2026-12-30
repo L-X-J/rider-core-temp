@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:icxl_rtemp_companion/app_info.dart';
 import 'package:icxl_rtemp_companion/ble/frame_parser.dart';
 import 'package:icxl_rtemp_companion/ble/uuids.dart';
 import 'package:icxl_rtemp_companion/ble/history_reader.dart';
@@ -18,7 +19,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 typedef OtaTarget = ({int session, String deviceId});
 
-/// BLE + mock controller for ICXL-RTemp.
+/// BLE + mock controller for OCBT devices.
 ///
 /// Critical connect order: **requestMtu(247) before setNotifyValue(true)**
 /// so the 41-byte notify payload is not fragmented on Android.
@@ -48,7 +49,15 @@ class BleController extends ChangeNotifier {
   OtaTarget? get otaTarget => _otaTarget;
   BluetoothCharacteristic? _batteryLevel;
   BluetoothCharacteristic? _identityChar;
+  BluetoothCharacteristic? _modelChar;
   BluetoothCharacteristic? _revisionChar;
+  String? _updateModel;
+  // The display label has a default and cannot establish the device model.
+  String? get updateModel => FirmwarePolicy.updateTarget(
+    advertisedName: _device?.advName,
+    hasModel: _modelChar != null,
+    reportedModel: _updateModel,
+  );
   String? _updateIdentity;
   String? get updateIdentity => _updateIdentity;
   bool get upgrading => _upgrading;
@@ -134,13 +143,11 @@ class BleController extends ChangeNotifier {
     _scanSub = FlutterBluePlus.onScanResults.listen(
       (results) {
         if (!current()) return;
-        // Primary filter: advertised / platform name == ICXL-RTemp
-        final filtered = results.where((r) {
-          final name = r.advertisementData.advName.isNotEmpty
-              ? r.advertisementData.advName
-              : r.device.platformName;
-          return name == kDeviceAdvertisedName;
-        }).toList();
+        // Native keywords match substrings. Check the current advertisement
+        // again so a cached OS name or a partial legacy name cannot pass.
+        final filtered = results.where(
+          (r) => matchesDeviceName(r.advertisementData.advName),
+        );
 
         _scanResults
           ..clear()
@@ -164,7 +171,7 @@ class BleController extends ChangeNotifier {
     try {
       await FlutterBluePlus.startScan(
         timeout: timeout,
-        withNames: [kDeviceAdvertisedName],
+        withKeywords: const [kDeviceNamePrefix, legacyDeviceName],
         // The signal meter needs new RSSI even when the payload is unchanged.
         continuousUpdates: true,
         androidUsesFineLocation: false,
@@ -234,9 +241,9 @@ class BleController extends ChangeNotifier {
     _setStatus(
       DeviceStatus(
         connection: ConnectionStateUi.connecting,
-        deviceName: device.platformName.isNotEmpty
-            ? device.platformName
-            : kDeviceAdvertisedName,
+        deviceName: matchesDeviceName(device.advName)
+            ? device.advName
+            : deviceModel,
       ),
     );
     var physicalLinkEstablished = false;
@@ -290,10 +297,11 @@ class BleController extends ChangeNotifier {
               c.properties.write) {
             _history = c;
           }
-          if (service.uuid == kDeviceInformationServiceUuid &&
-              c.uuid == kFirmwareRevisionUuid &&
-              c.properties.read) {
-            _revisionChar = firmwareChar = c;
+          if (service.uuid == kDeviceInformationServiceUuid) {
+            if (c.uuid == kDeviceModelUuid) _modelChar = c;
+            if (c.uuid == kFirmwareRevisionUuid && c.properties.read) {
+              _revisionChar = firmwareChar = c;
+            }
           }
           if (service.uuid == kUpdateIdentityService &&
               c.uuid == kUpdateIdentity &&
@@ -361,6 +369,24 @@ class BleController extends ChangeNotifier {
       final readMetadata = elapsed.elapsedMilliseconds >= nextMetadataReadMs;
       if (readMetadata) {
         nextMetadataReadMs = elapsed.elapsedMilliseconds + 60000;
+      }
+      if (readMetadata &&
+          _otaTarget != null &&
+          _modelChar != null &&
+          _updateModel == null) {
+        try {
+          final model = utf8.decode(await _modelChar!.read(timeout: 4));
+          if (!current()) return;
+          _updateModel = model;
+          // The original advertisement can still be cached after OTA.
+          if (model == deviceModel && _status.deviceName == legacyDeviceName) {
+            _setStatus(_status.copyWith(deviceName: deviceModel));
+          } else {
+            notifyListeners();
+          }
+        } catch (_) {
+          if (!current()) return;
+        }
       }
       if (readMetadata && _identityChar != null && _updateIdentity == null) {
         try {
@@ -516,7 +542,7 @@ class BleController extends ChangeNotifier {
       return '设备连接已变化，请返回后重新连接。';
     }
     if (_exportSession == _session) return '请先完成或取消日志导出。';
-    return _powerBlockReason();
+    return FirmwarePolicy.modelBlock(updateModel) ?? _powerBlockReason();
   }
 
   String? packageBlockReason(OtaTarget target, FirmwarePackage file) =>
@@ -525,7 +551,7 @@ class BleController extends ChangeNotifier {
         current: status.firmwareVersion,
         profile: updateIdentity,
         target: file.versionHint,
-        boardHint: file.boardHint,
+        modelHint: file.modelHint,
         onlineMinimum: file.onlineMinimum,
       );
 
@@ -555,23 +581,35 @@ class BleController extends ChangeNotifier {
     try {
       // Re-read on this same application GATT before handing it to the SDK.
       // A stale cached reading, failed read or a different session cannot pass.
+      final String? model;
       final String revision;
       final String? identity;
       try {
+        final modelChar = _modelChar;
+        model = FirmwarePolicy.updateTarget(
+          advertisedName: device.advName,
+          hasModel: modelChar != null,
+          reportedModel: modelChar == null
+              ? null
+              : utf8.decode(await modelChar.read(timeout: 4)),
+        );
         revision = utf8.decode(await _revisionChar!.read(timeout: 4));
         identity = _identityChar == null
             ? null
             : ascii.decode(await _identityChar!.read(timeout: 4));
       } catch (_) {
-        throw const OtaException('无法复核固件版本和板型，请重新连接。');
+        throw const OtaException('无法复核设备型号、固件版本或升级状态，请重新连接。');
       }
       if (_disposed ||
           target != _otaTarget ||
           !device.isConnected ||
-          revision != status.firmwareVersion ||
-          identity != updateIdentity) {
+          revision != status.firmwareVersion) {
         throw const OtaException('设备或版本已变化，请重新连接后核对。');
       }
+      final profileError =
+          FirmwarePolicy.modelBlock(model) ??
+          FirmwarePolicy.profileBlock(identity);
+      if (profileError != null) throw OtaException(profileError);
       // Normal telemetry caches 2A19 for a minute. Check power again at
       // confirmation, while the application GATT is still available.
       final List<int>? level;
@@ -607,9 +645,14 @@ class BleController extends ChangeNotifier {
         if (_device == device &&
             device.isConnected &&
             _status.connection == ConnectionStateUi.connected) {
-          if (package.onlineMinimum != null && updateIdentity != identity) {
-            throw const OtaException('重连后无法确认原板型与分区，请核对设备。');
+          // An upgrade can introduce 2131 on a previously unregistered unit.
+          if (_identityChar != null && updateIdentity == null) {
+            throw const OtaException('重连后无法读取升级状态，请重新连接并核对版本。');
           }
+          final error =
+              FirmwarePolicy.modelBlock(updateModel) ??
+              FirmwarePolicy.profileBlock(updateIdentity);
+          if (error != null) throw OtaException(error);
           if (_status.firmwareVersion != null) return _status.firmwareVersion;
         }
         if (attempt < 2) await Future<void>.delayed(const Duration(seconds: 2));
@@ -625,6 +668,8 @@ class BleController extends ChangeNotifier {
     _otaTarget = null;
     _batteryLevel = null;
     _identityChar = null;
+    _modelChar = null;
+    _updateModel = null;
     _revisionChar = null;
     _updateIdentity = null;
     _history = null;
@@ -690,7 +735,7 @@ class BleController extends ChangeNotifier {
     _setStatus(
       const DeviceStatus(
         connection: ConnectionStateUi.mock,
-        deviceName: 'ICXL-RTemp (Mock)',
+        deviceName: '$deviceModel (Mock)',
         batteryPercent: 87,
       ),
     );

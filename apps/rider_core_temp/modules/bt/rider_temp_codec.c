@@ -33,6 +33,9 @@ static uint8_t rider_core_measurement_quality(
 {
     uint8_t quality = snapshot ? snapshot->quality : RIDER_TEMP_QUALITY_NA;
 
+    if (!rider_skin_available(snapshot)) {
+        return RIDER_TEMP_QUALITY_INVALID;
+    }
     if (quality > RIDER_TEMP_QUALITY_EXCELLENT) {
         return RIDER_TEMP_QUALITY_NA; /* Includes reserved values. */
     }
@@ -60,9 +63,11 @@ uint16_t rider_encode_core_temperature_frame(
     uint16_t required = 4;
     uint16_t length = 0;
 
-    if (snapshot && snapshot->skin_valid) {
+    if (rider_skin_available(snapshot)) {
         flags |= 0x01;
         required += 2;
+    } else {
+        core_centi = 0x7fff;
     }
     /* Table 4 encodes reception independently of model use. */
     if (snapshot && snapshot->heart_rate_valid && snapshot->heart_rate) {
@@ -102,8 +107,8 @@ uint16_t rider_encode_standard_temperature_frame(
         return 0;
     }
 
-    value[0] = 0x04; /* Celsius and Temperature Type present. */
-    if (!core_valid) {
+    value[0] = 0; /* HTS 3.1.1.4: static type in 2A1D, no inline type. */
+    if (!core_valid || core_centi == 0x7fff) {
         mantissa = 0x007fffff; /* IEEE-11073 FLOAT NaN mantissa. */
         value[1] = (uint8_t)mantissa;
         value[2] = (uint8_t)(mantissa >> 8);
@@ -173,13 +178,16 @@ uint16_t rider_encode_debug_snapshot_frame(
         return 0;
     }
 
+    if (!rider_skin_available(snapshot)) {
+        published_core_centi = 0x7fff;
+    }
     sensor_centi = rider_debug_temperature(snapshot && snapshot->sensor_valid,
                                            snapshot ? snapshot->sensor_temperature_centi : 0);
     contact_centi = rider_debug_temperature(snapshot && snapshot->contact_valid,
                                             snapshot ? snapshot->contact_temperature_centi : 0);
-    skin_centi = rider_debug_temperature(snapshot && snapshot->skin_valid,
+    skin_centi = rider_debug_temperature(rider_skin_available(snapshot),
                                          snapshot ? snapshot->skin_temperature_centi : 0);
-    core_centi = rider_debug_temperature(snapshot && snapshot->core_estimate_valid,
+    core_centi = rider_debug_temperature(rider_skin_available(snapshot) && snapshot->core_estimate_valid,
                                          snapshot ? snapshot->core_temperature_centi : 0);
     baseline_centi = snapshot ? snapshot->skin_baseline_centi : (int16_t)0x7fff;
     delta_1m_centi = snapshot ? snapshot->skin_delta_1m_centi : (int16_t)0x7fff;
@@ -190,7 +198,7 @@ uint16_t rider_encode_debug_snapshot_frame(
     if (snapshot) {
         sequence = snapshot->sequence;
         quality = snapshot->quality;
-        sensor_status = snapshot->sensor_status;
+        sensor_status = snapshot->driver_status;
         temperature_state = snapshot->temperature_state;
         core_state = snapshot->core_state;
         model_version = snapshot->model_version;
@@ -207,10 +215,10 @@ uint16_t rider_encode_debug_snapshot_frame(
     if (snapshot && snapshot->contact_valid) {
         flags |= RIDER_TEMP_DEBUG_FLAG_CONTACT_VALID;
     }
-    if (snapshot && snapshot->skin_valid) {
+    if (rider_skin_available(snapshot)) {
         flags |= RIDER_TEMP_DEBUG_FLAG_SKIN_VALID;
     }
-    if (snapshot && snapshot->core_estimate_valid) {
+    if (rider_skin_available(snapshot) && snapshot->core_estimate_valid) {
         flags |= RIDER_TEMP_DEBUG_FLAG_CORE_ESTIMATE;
     }
     if (published_core_centi != (int16_t)0x7fff) {

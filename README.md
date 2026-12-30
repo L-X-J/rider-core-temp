@@ -1,18 +1,18 @@
 <div align="center">
 
-# Rider CoreTemp
+# OpenCoreBodyTemp
 
 **骑行胸带上的温度记录器，能同时连接码表和手机。**
 
-[English](README.en.md) · [构建与下载](docs/build.md) · [固件](apps/rider_core_temp/) · [PCB](hardware/pcb/) · [3D 外壳](hardware/enclosure/) · [App](mobile/) · [文档](docs/)
+[English](README.en.md) · [构建与下载](docs/build.md) · [固件](apps/rider_core_temp/) · [PCB](hardware/pcb/) · [3D 外壳](hardware/enclosure/) · [OCBT App](mobile/) · [文档](docs/)
 
-<img src="hardware/render/Rider-Compact-v0.0.3.png" width="70%" alt="Rider v0.0.3 紧凑外壳的胸带夹、USB-C 接口与贴肤铜片"> <img src="docs/images/temperature.png" width="22.6%" alt="App 1.5.2 设备页，显示温度表盘、心率和胸带电量">
+<img src="hardware/render/Rider-Compact-v0.0.3.png" width="70%" alt="Rider v0.0.3 紧凑外壳的胸带夹、USB-C 接口与贴肤铜片"> <img src="docs/images/temperature.png" width="22.6%" alt="App 1.6.2 设备页，显示温度表盘、心率和胸带电量">
 
-<sub>左图为 v0.0.3 紧凑外壳正反面渲染。右图为 App 1.5.2 设备页，读数和固件版本为模拟数据。</sub>
+<sub>左图为 v0.0.3 紧凑外壳正反面渲染。右图为 App 1.6.2 设备页，读数为模拟数据。</sub>
 
 </div>
 
-Rider 用 GT-M601 探头采集贴肤温度，通过蓝牙低功耗（BLE）发送给手机和骑行码表。骑行时可以把手机留在家里。设备每 5 秒把温度、心率和电量写入循环日志，骑行结束后，在 App 中选择「导出设备日志 CSV」，短按胸带电源键确认即可。
+胸带用 GT-M601 探头采集贴肤温度，通过蓝牙低功耗（BLE）发送给手机和骑行码表。骑行时可以把手机留在家里。设备每 5 秒把温度、心率和电量写入循环日志，骑行结束后，在 OCBT 中选择「导出设备日志 CSV」，短按胸带电源键确认即可。
 
 **皮温来自探头，核心温度来自实验模型。** 可信贴肤后即可查看皮温。码表持续转发心率时，模型在取得 10 个完整的有效心率分钟后才会发布首次估值。心率过期或佩戴失效时，核心温度留空。估值尚未经过人体参考验证，请勿用于医疗判断或热风险预警。
 
@@ -21,7 +21,7 @@ Rider 用 GT-M601 探头采集贴肤温度，通过蓝牙低功耗（BLE）发�
 | 我想做什么 | 从哪里开始 |
 | --- | --- |
 | 没有胸带，先看看 App | 运行下方的[离线演示](#离线演示)，查看温度表盘和曲线 |
-| 已有设备，连接或导出 | 搜索 `ICXL-RTemp`，查看 [App 操作说明](mobile/README.md) 和 [DURA 心率接入](apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入) |
+| 已有设备，连接或导出 | 搜索 `OCBT-T1`，查看 [App 操作说明](mobile/README.md) 和 [DURA 心率接入](apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入) |
 | 自制一台 | 先读[PCB 版本与物料对照](hardware/pcb/)，再选[结构资料](hardware/enclosure/)，最后核对[固件配置](apps/rider_core_temp/README.md#v004-固件) |
 | 开发固件或接入其他设备 | [固件源码](apps/rider_core_temp/) · [GATT 与数据帧](apps/rider_core_temp/docs/BLE_PROTOCOL.md) · [算法与验证](docs/algorithm.md) · [调试串口](apps/rider_core_temp/DEBUG.md) |
 
@@ -30,8 +30,8 @@ Rider 用 GT-M601 探头采集贴肤温度，通过蓝牙低功耗（BLE）发�
 安装 Flutter 3.38.5，连接 Android 手机或启动模拟器后运行以下命令。演示模式使用模拟帧，无需胸带或 BLE 连接。
 
 ```sh
-git clone --depth 1 --filter=blob:none --sparse https://github.com/L-X-J/rider-core-temp.git
-cd rider-core-temp
+git clone --depth 1 --filter=blob:none --sparse https://github.com/L-X-J/OpenCoreBodyTemp.git
+cd OpenCoreBodyTemp
 git sparse-checkout set mobile
 cd mobile
 flutter pub get --enforce-lockfile
@@ -42,20 +42,24 @@ flutter run --dart-define=RIDER_DEMO=true
 
 ## 在线更新
 
-App 1.6.0 起，Android 首页的「App 更新」可在未连接设备时检查安装包。Android 和 iOS 连接胸带后，可在设备页「固件升级」检查更新或选择本地 UFW。官方在线来源为 [GitHub Releases](https://github.com/L-X-J/rider-core-temp/releases)，安装和升级均需用户确认。首次安装或旧测试签名迁移见[签名说明](docs/android-signing.md)。
+OCBT 的 Android 版首页有「App 更新」入口，可在未连接设备时检查安装包。Android 和 iOS 连接胸带后，可在设备页「固件升级」检查更新或选择本地 UFW。官方在线来源为 [GitHub Releases](https://github.com/L-X-J/OpenCoreBodyTemp/releases)，安装和升级均需用户确认。首次安装或旧测试签名迁移见[签名说明](docs/android-signing.md)。
 
-**先核对板型。** v004 设备需要[首次有线登记](docs/build.md#首次登记-v004)。旧固件无法报告可靠板型，早于 0.5.0 的版本跨越日志分区边界还需要有线迁移。单备份升级中断可能需要有线恢复，请先导出数据。详见[App 操作](mobile/README.md#在线更新)与[发布及验收流程](docs/releases.md)。
+**旧胸带迁移**　先安装 OCBT 1.6.5 或更高版本，再连接 `ICXL-RTemp` 导出记录。符合条件的设备可在 App 内直接升级，重启后广播 `OCBT-T1`。详见[旧设备迁移](mobile/README.md#旧设备迁移)。
+
+**仍在用 1.6.0 的用户**　该版本只认旧仓库地址。新版 OCBT 发布后，Android 用户需从新仓库手动[下载安装一次](docs/android-signing.md#下载安装)，之后即可在 App 内更新。
+
+**固件按设备型号选择。** 使用 `OCBT-T1-0.6.2.ufw` 这类新文件名时，请先更新至 OCBT 1.6.4 或更高版本。已经运行 0.6.2 的胸带无需重刷。研发阶段，从 OCBT 1.6.3 起，所有 App 包都允许未登记的设备检查更新和升级。跨越 0.5.0 日志分区边界仍需[有线迁移](docs/build.md#首次登记-v004)。单备份升级中断可能需要有线恢复，请先导出数据。详见[App 操作](mobile/README.md#在线更新)与[发布及验收流程](docs/releases.md)。
 
 ## 构建与下载
 
-在 [GitHub Actions](https://github.com/L-X-J/rider-core-temp/actions) 中选择 **Android release APK** 获取专用证书签名的安装包，选择 [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) 获取 v004 固件，选择 **Rider CoreTemp** 获取开发构建。在目标提交对应的成功运行中下载 **Artifacts**。推送到 `master` 时，若同一产品的构建输入和版本一起变更，该产品通过校验后会[自动发布 GitHub Release](docs/releases.md)。手动补打只生成产物。工作流不会烧录设备。
+在 [GitHub Actions](https://github.com/L-X-J/OpenCoreBodyTemp/actions) 中选择 **Android release APK** 获取专用证书签名的安装包，选择 [Firmware release](https://github.com/L-X-J/OpenCoreBodyTemp/actions/workflows/firmware-release.yml) 获取 OCBT-T1 固件，选择 **OpenCoreBodyTemp** 获取开发构建。在目标提交对应的成功运行中下载 **Artifacts**。推送到 `master` 时，若同一产品的构建输入和版本一起变更，该产品通过校验后会[自动发布 GitHub Release](docs/releases.md)。手动补打只生成产物。工作流不会烧录设备。
 
 | 产物 | 内容 | 从仓库根目录本地构建 |
 | --- | --- | --- |
 | `rider-core-temp-android-arm64-release` | 专用证书签名的 ARM64 APK，见[安装与验签](docs/android-signing.md) | 维护者运行 `./scripts/build-android.sh --release` |
 | `rider-core-temp-android-arm64-test` | 调试签名的 ARM64 APK | `./scripts/build-android.sh` |
 | `rider-core-temp-ios-unsigned` | 手动勾选 `build_ios`，生成无签名 App | [macOS 与 Xcode 构建](docs/build.md#ios) |
-| `rider-core-temp-firmware-v004` | AC6321A4 的 ELF、FW 和 UFW | Linux x86_64 [安装工具链](docs/build.md#固件)后运行 `./scripts/build-firmware.sh` |
+| `OCBT-T1-firmware` | AC6321A4 的 ELF、FW 和 UFW | Linux x86_64 [安装工具链](docs/build.md#固件)后运行 `./scripts/build-firmware.sh` |
 | `rider-core-temp-hardware` | 按版本分开的 PCB 制造包、结构参考和旧版打印件 | `./scripts/package-hardware.sh` |
 
 本地产物在 `dist/`。初次安装、签名差异、校验、分区与有线恢复见[构建指南](docs/build.md)。只有 `.ufw` 用于 App 选包。单备份 OTA 仍待完整实机验证。
@@ -65,7 +69,7 @@ App 1.6.0 起，Android 首页的「App 更新」可在未连接设备时检查�
 [![PCB v0.0.6 正反面制板预览](hardware/pcb/v0.0.6/Rider-v0.0.6-Preview.png)](hardware/pcb/v0.0.6/README.md)
 
 - **PCB v0.0.6** 是最新首件设计。[原理图预览](hardware/pcb/v0.0.6/Rider-v0.0.6-Schematic.png)、[Gerber](hardware/pcb/v0.0.6/Rider-v0.0.6-Gerber.zip)、[BOM](hardware/pcb/v0.0.6/Rider-v0.0.6-BOM.csv)、[贴片与钢网](hardware/pcb/v0.0.6/README.md)按同版使用。可编辑工程保存在嘉立创 EDA 专业版在线项目中，仓库提供这一版的导出文件。
-- **固件 `v004`** 适用于实装 L2、C13 并启用 DC/DC 和片内充电的 v0.0.4 至 v0.0.6 板。默认 SDK 目标用于旧板。首次上电先断开 BT1，按[首件验收步骤](hardware/pcb/v0.0.6/README.md#定版前验收)验证供电与充电。
+- **OCBT-T1 固件** 适用于实装 L2、C13 并启用 DC/DC 和片内充电的 v0.0.4 至 v0.0.6 板。默认 SDK 目标用于旧板。首次上电先断开 BT1，按[首件验收步骤](hardware/pcb/v0.0.6/README.md#定版前验收)验证供电与充电。
 - **外壳单独选版。** [v0.0.3](hardware/enclosure/v0.0.3/) 有参数化模型、STEP 和 STL。[v0.0.5](hardware/enclosure/v0.0.5/) 有板框和部件尺寸。v0.0.6 改了底面 R6 和电池焊孔位置，旧壳尚未验证适配。
 
 ## 参与开发

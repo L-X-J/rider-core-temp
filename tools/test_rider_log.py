@@ -40,7 +40,10 @@ uint32_t sys_timer_get_ms(void);
                 RIDER / "modules/bt/rider_history.c", ROOT / "tools/test_rider_log.c",
                 "-o", exe,
             ], check=True)
-            subprocess.run([exe], check=True)
+            output = subprocess.run([exe], check=True, stdout=subprocess.PIPE, text=True)
+            pages = [line[4:] for line in output.stdout.splitlines() if line.startswith("MTU ")]
+            fixture = ROOT / "mobile/test/fixtures/history_v2.txt"
+            self.assertEqual(pages, fixture.read_text().splitlines())
 
 
 if __name__ == "__main__":

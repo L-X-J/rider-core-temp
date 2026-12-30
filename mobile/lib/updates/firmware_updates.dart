@@ -7,7 +7,7 @@ import 'package:icxl_rtemp_companion/ota/compatibility.dart';
 import 'github_releases.dart';
 import 'release.dart';
 
-/// A catalogue response belongs to one connection and one pair of readings.
+/// A catalogue response belongs to one connection and its device metadata.
 /// Even reconnecting the same peripheral invalidates the previous offer.
 class FirmwareUpdates extends ChangeNotifier {
   FirmwareUpdates(this.ble, this.releases) {
@@ -17,20 +17,24 @@ class FirmwareUpdates extends ChangeNotifier {
   final BleController ble;
   final GitHubReleases releases;
 
-  ({OtaTarget? target, String? revision, String? identity})? _session;
+  ({OtaTarget? target, String? model, String? revision, String? identity})?
+  _session;
   Release? latest;
   String? message;
   bool checking = false;
   Timer? _timer;
 
-  String? get blocked => FirmwarePolicy.onlineBlock(
-    ble.status.firmwareVersion,
-    ble.updateIdentity,
-  );
+  String? get blocked =>
+      FirmwarePolicy.modelBlock(ble.updateModel) ??
+      FirmwarePolicy.onlineBlock(
+        ble.status.firmwareVersion,
+        ble.updateIdentity,
+      );
 
   void _sync() {
     final session = (
       target: ble.upgrading ? null : ble.otaTarget,
+      model: ble.updateModel,
       revision: ble.status.firmwareVersion,
       identity: ble.updateIdentity,
     );

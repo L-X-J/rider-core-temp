@@ -1,4 +1,4 @@
-# Rider CoreTemp 项目结构
+# OpenCoreBodyTemp 项目结构
 
 [简体中文](../README.md) · [English](../README.en.md) · [构建与下载](build.md) · [贡献指南](../CONTRIBUTING.md)
 
@@ -21,4 +21,4 @@
 
 [固件](../apps/rider_core_temp/)保留在杰理 SDK 的应用目录中。板级 Makefile 通过相对路径引用 [共享组件](../apps/common/)、[BD19 平台库](../cpu/bd19/)和 [SDK 头文件](../include_lib/)，构建时需保留它们的相对位置。上游 SDK 参考手册在 [doc/](../doc/)，Rider 项目文档在 [docs/](./)。工具链下载地址、版权和组件来源见[第三方说明](dependencies.md)。
 
-`dist/` 用于本地生成的当前构建。[outputs/](../outputs/) 保留历史交付记录，使用前请核对版本。下载与某次提交对应的文件，请在该次 [Actions 运行](https://github.com/L-X-J/rider-core-temp/actions)中选择产物。
+`dist/` 用于本地生成的当前构建。[outputs/](../outputs/) 保留历史交付记录，使用前请核对版本。下载与某次提交对应的文件，请在该次 [Actions 运行](https://github.com/L-X-J/OpenCoreBodyTemp/actions)中选择产物。

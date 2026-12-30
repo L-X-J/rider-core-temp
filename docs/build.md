@@ -1,27 +1,27 @@
 # 构建与下载
 
-[首页](../README.md) · [GitHub Actions](https://github.com/L-X-J/rider-core-temp/actions) · [工作流源码](../.github/workflows/build.yml) · [硬件选版](../hardware/pcb/)
+[首页](../README.md) · [GitHub Actions](https://github.com/L-X-J/OpenCoreBodyTemp/actions) · [工作流源码](../.github/workflows/build.yml) · [硬件选版](../hardware/pcb/)
 
 固件版本取自 [RIDER_CORE_TEMP_FIRMWARE_VERSION](../apps/rider_core_temp/include/rider_core_temp.h)，App 版本取自 [pubspec.yaml](../mobile/pubspec.yaml)。板号、固件版本和 App 版本分别维护。
 
 以下命令从完整仓库的根目录执行。如果按首页的演示步骤只检出了 App，在仓库根目录运行 `git sparse-checkout disable` 即可补齐文件。首次获取完整工程可直接运行以下命令。
 
 ```sh
-git clone --depth 1 https://github.com/L-X-J/rider-core-temp.git
-cd rider-core-temp
+git clone --depth 1 https://github.com/L-X-J/OpenCoreBodyTemp.git
+cd OpenCoreBodyTemp
 ```
 
 ## 下载构建产物
 
-用户从 [GitHub Releases](https://github.com/L-X-J/rider-core-temp/releases) 选择对应产品。推送到 `master` 时，同一产品的构建输入和版本一起变更并通过校验，就会[自动发布该产品](releases.md)。普通开发构建只用于测试。
+用户从 [GitHub Releases](https://github.com/L-X-J/OpenCoreBodyTemp/releases) 选择对应产品。推送到 `master` 时，同一产品的构建输入和版本一起变更并通过校验，就会[自动发布该产品](releases.md)。普通开发构建只用于测试。
 
-安装带项目专用签名的 Android APK 时，请按[下载安装与证书核验](android-signing.md)选择 **Android release APK**。以下步骤适用于 **Rider CoreTemp** 开发构建。
+安装带项目专用签名的 Android APK 时，请按[下载安装与证书核验](android-signing.md)选择 **Android release APK**。以下步骤适用于 **OpenCoreBodyTemp** 开发构建。
 
-1. 登录 GitHub，打开 **Actions → Rider CoreTemp**，核对分支、提交和运行结果。优先选择维护者确认的提交，避免给设备安装来源不明的 PR 构建。
+1. 登录 GitHub，打开 **Actions → OpenCoreBodyTemp**，核对分支、提交和运行结果。优先选择维护者确认的提交，避免给设备安装来源不明的 PR 构建。
 2. 在该次运行页底部的 **Artifacts** 下载所需文件。开发分支推送、拉取请求和手动运行均会执行主机测试、Android、固件和硬件任务。推送到 `master` 时，Android 和固件由独立工作流按版本判断是否打包，开发构建跳过这两项。手动运行时可勾选 `build_ios` 额外构建未签名的 iOS App。
 3. 解压后进入含 `SHA256SUMS` 的目录运行 `shasum -a 256 -c SHA256SUMS`，Linux 也可以用 `sha256sum -c SHA256SUMS`。清单用于检查文件完整性，仍需核实构建来源。
 
-构建产物保留 14 天。**Rider CoreTemp** 开发工作流使用只读仓库权限，不需要发布密钥，不写 Release 或操作用户设备。Fork 需要在自己的仓库启用 Actions。手动运行入口要求默认分支已包含该工作流。
+构建产物保留 14 天。**OpenCoreBodyTemp** 开发工作流使用只读仓库权限，不需要发布密钥，不写 Release 或操作用户设备。Fork 需要在自己的仓库启用 Actions。手动运行入口要求默认分支已包含该工作流。
 
 ## Android
 
@@ -53,13 +53,13 @@ flutter build ios --release --no-codesign --no-pub
 
 ## 固件
 
-**先核实目标板。** 下方脚本只生成 `v004`，适用于实装 L2、C13 的 AC6321A4 DC/DC 片内充电板。旧 LDO 板、外置充电板或缺少 DC/DC 器件的早期板禁止使用。默认的 `make ac632n_rider_core_temp` 和根目录 `build.sh` 走旧板流程。
+**先核实目标板。** 下方脚本只生成 OCBT-T1 固件，内部采用 `RIDER_PROFILE=v004`，适用于实装 L2、C13 的 AC6321A4 DC/DC 片内充电板。旧 LDO 板、外置充电板或缺少 DC/DC 器件的早期板禁止使用。默认的 `make ac632n_rider_core_temp` 和根目录 `build.sh` 走旧板流程。
 
 ### GitHub Actions
 
-1. 登录 GitHub，打开 [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml)。向 `master` 同时推送固件构建输入和版本变更时会[自动构建](releases.md#自动构建条件)。需要手动补打时选择 **Run workflow → master → Run workflow**。
-2. 选择打包成功的运行，核对分支、提交和版本，在 **Artifacts** 下载 `rider-core-temp-firmware-v004`。压缩包保留 14 天。解压后在该目录运行 `shasum -a 256 -c SHA256SUMS`，Linux 也可使用 `sha256sum -c SHA256SUMS`。三个文件都应显示 `OK`。
-3. App 升级只选择与板型匹配的 `.ufw`，保留原文件名。首次从 0.5.0 之前的分区迁移请先阅读[分区说明](#flash-分区)和[OTA 实机记录](#ota-实机记录)。
+1. 登录 GitHub，打开 [Firmware release](https://github.com/L-X-J/OpenCoreBodyTemp/actions/workflows/firmware-release.yml)。向 `master` 同时推送固件构建输入和版本变更时会[自动构建](releases.md#自动构建条件)。需要手动补打时选择 **Run workflow → master → Run workflow**。
+2. 选择打包成功的运行，核对分支、提交和版本，在 **Artifacts** 下载 `OCBT-T1-firmware`。压缩包保留 14 天。解压后在该目录运行 `shasum -a 256 -c SHA256SUMS`，Linux 也可使用 `sha256sum -c SHA256SUMS`。三个文件都应显示 `OK`。
+3. App 升级只选择与型号匹配的 `.ufw`，保留原文件名。`OCBT-T1-0.6.2.ufw` 这类文件名需要 App 1.6.4 或更高版本。首次从 0.5.0 之前的分区迁移请先阅读[分区说明](#flash-分区)和[OTA 实机记录](#ota-实机记录)。
 
 [工作流](../.github/workflows/firmware-release.yml)先运行主机测试，校验杰理工具链后再交叉编译、离线打包。版本取自 [RIDER_CORE_TEMP_FIRMWARE_VERSION](../apps/rider_core_temp/include/rider_core_temp.h)，同时检查 ELF 内的版本、日志分区配置、RCSP 升级空间和 UFW 文件尾。固件构建作业只读仓库，无需 Android 签名凭据，不烧录设备。由 `master` 推送触发的构建成功后，独立的[发布任务](releases.md#正式发布操作)校验并公开普通 UFW、更新清单和摘要。手动补打只生成产物。
 
@@ -99,9 +99,9 @@ CLion 打开仓库根目录，选择 [clion-ac632n-index](../CMakePresets.json)�
 
 | `dist/firmware/` 下的文件 | 用途 |
 | --- | --- |
-| `rider-core-temp-v004-<版本>.elf` | 带符号的 q32s 程序，供分析与调试 |
-| `rider-core-temp-v004-<版本>.fw` | 杰理工具使用的固件包，首次迁移前确认同板型有线恢复流程 |
-| `rider-core-temp-v004-<版本>.ufw` | 手机 App 选择的本地 OTA 包，保留文件名以便重启后对照设备版本 |
+| `OCBT-T1-<版本>.elf` | 带符号的 q32s 程序，供分析与调试 |
+| `OCBT-T1-<版本>.fw` | 杰理工具使用的固件包，首次迁移前确认同板型有线恢复流程 |
+| `OCBT-T1-<版本>.ufw` | 手机 App 选择的本地 OTA 包，保留文件名以便重启后对照设备版本 |
 | `SHA256SUMS` | 本次构建的文件摘要 |
 
 ### Flash 分区
@@ -119,12 +119,14 @@ CLion 打开仓库根目录，选择 [clion-ac632n-index](../CMakePresets.json)�
 
 ### 首次登记 v004
 
+研发阶段，OCBT 1.6.3 起所有 App 包均允许未登记设备更新固件。以下流程用于需要写入或校验登记记录的设备。实物核对、旧分区迁移和同板型有线恢复要求不变。
+
 固件 0.6.0 首次引入[只读升级兼容性特征](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#升级兼容性)。现有 0.5.0 和 0.5.1 虽有 64 KiB 日志分区，仍缺少可信板型记录。旧于 0.5.0 的设备跳到任何 0.5.0 或更高版本都跨越分区边界，必须先有线迁移。**任何旧板、板型不明或没有通过硬件验收的板都不得写入 v004 镜像。**
 
 1. 由维护者逐台核对 AC6321A4、PCB 实物、L2、C13、DC/DC 和片内充电配置，遵守[供电与充电验收要求](../hardware/README.md#v004-片内充电与-usb-烧录)。先导出可读取的记录，留存对应板型的有线恢复镜像，确认版本和分区。旧布局的 VM、BTIF 和日志可能无法保留。
 2. 在无 USB 直通的 Linux x86_64 环境，用同一份源码分别执行 `./scripts/build-firmware.sh` 和 `./scripts/build-firmware.sh --provision-v004`。后者仅在本地生成 `dist/factory-v004/*-FACTORY-ONLY.fw` 与摘要。两个命令都只离线打包。登记镜像没有可分发的 UFW，不得进入 Release 或交付用户。
 3. 获准后在已核验的板上通过有线工具使用登记专用 FW。该镜像在启动时尝试写入用户 VM 项 49，内容为 `RCT`、格式字节 `1`、`v004` 及本机 BTIF 的 6 字节基地址。核对 `2131` 返回 `RCT1:factory`。若未登记、读取异常或存在不匹配记录，停止并排查，勿把其他板的 VM 复制过去。
-4. 保留新布局的 VM 和 BTIF，通过有线工具换回普通 FW，禁止全擦。核对 `VM_OPT=1`、`BTIF_OPT=1` 和打包日志中 RLOG 的 `[0x6e000, 0x7e000)`。断电重启后回读 `2A26`、`2131`，仅当版本正确且返回 `RCT1:v004:rlog64-v1` 时才具备在线选版条件。重置 VM、改变基地址或日志分区不可用都会阻止在线升级。普通镜像和 App 均无登记写入口。
+4. 保留新布局的 VM 和 BTIF，通过有线工具换回普通 FW，禁止全擦。核对 `VM_OPT=1`、`BTIF_OPT=1` 和打包日志中 RLOG 的 `[0x6e000, 0x7e000)`。断电重启后回读 `2A26`、`2131`，版本正确且返回 `RCT1:v004:rlog64-v1` 才能确认登记成功。重置 VM 或改变基地址会使原登记失效。固件报告日志分区异常时 App 会阻止升级。普通镜像和 App 均无登记写入口。
 
 上述工序需要台架验证与实际断电回读。设备没有直接检测 L2、C13 的信号，登记记录不能代替实物检查。保留同板型有线恢复能力，任何登记、分区或升级结果无法核实时停止分发。
 

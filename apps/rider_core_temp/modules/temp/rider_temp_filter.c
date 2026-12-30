@@ -22,6 +22,10 @@ typedef struct {
     uint8_t skin_trusted_latched;
     uint8_t detach_candidate_samples;
     uint8_t detach_latched;
+    uint8_t stable_samples;
+    uint8_t requalifying;
+    int16_t plateau_centi;
+    int16_t trough_centi;
     uint8_t detach_recovery_samples;
     uint8_t off_body_samples;
     int16_t filtered_temperature_centi;
@@ -50,6 +54,8 @@ static void rider_filter_clear_signal_history(void)
 static void rider_filter_reset_history(void)
 {
     rider_filter_clear_signal_history();
+    rider_filter.stable_samples = 0;
+    rider_filter.requalifying = 0;
     rider_filter.detach_candidate_samples = 0;
     rider_filter.detach_latched = 0;
     rider_filter.detach_recovery_samples = 0;
@@ -134,53 +140,83 @@ static uint8_t rider_filter_in_typical_band(int16_t temperature_centi)
            temperature_centi <= RIDER_TEMP_FILTER_TYPICAL_MAX_CENTI;
 }
 
-/** Track a fast cooling episode before it is allowed to affect core output.
- *
- * A single falling sample is not enough to call a detach: cold airflow,
- * motion, or strap pressure can produce a short transient. Once a fast fall
- * starts, the candidate remains held while the filtered signal is flat or
- * still falling. A meaningful rise cancels it. Confirmation requires both a
- * minimum cumulative drop and a contiguous no-recovery interval.
- */
+/* Loss of evidence restarts contact qualification. A confirmed detach must
+ * survive a bad CRC, missing conversions and an excursion into room air. */
+void rider_temp_filter_interrupt(void)
+{
+    if (rider_filter.detach_latched) {
+        rider_filter.detach_recovery_samples = 0;
+        rider_filter_clear_signal_history();
+    } else {
+        rider_filter_reset_history();
+    }
+}
+
+static void latch_detach(void)
+{
+    rider_filter.detach_latched = 1;
+    rider_filter.detach_recovery_samples = 0;
+    rider_filter.trough_centi = rider_filter.filtered_temperature_centi;
+}
+
+/* A short pressure change can end on a new plateau without a positive
+ * slope. Keep the original peak until requalification completes so that
+ * several smaller drops during the review cannot bypass confirmation. */
 static void rider_filter_update_detach_candidate(int16_t slope)
 {
-    int16_t drop_centi;
-
-    if (rider_filter.detach_latched) {
-        return;
-    }
-
+    int16_t current = rider_filter.filtered_temperature_centi;
     if (!rider_filter.detach_candidate_samples) {
-        if (slope <= RIDER_TEMP_FILTER_DETACH_SLOPE_CPM) {
-            rider_filter.detach_candidate_samples = 1;
-            rider_filter.detach_peak_centi =
-                rider_filter.previous_filtered_centi;
+        if (slope > RIDER_TEMP_FILTER_DETACH_SLOPE_CPM) {
+            return;
         }
-        return;
-    }
-
-    /* A rise of at least 0.30 C/min is treated as contact recovery. */
-    if (slope >= RIDER_TEMP_FILTER_DETACH_RECOVERY_SLOPE_CPM) {
-        rider_filter.detach_candidate_samples = 0;
-        rider_filter.detach_peak_centi = 0;
-        return;
-    }
-
-    if (rider_filter.filtered_temperature_centi >
-        rider_filter.detach_peak_centi) {
-        rider_filter.detach_peak_centi =
-            rider_filter.filtered_temperature_centi;
+        rider_filter.detach_peak_centi = rider_filter.previous_filtered_centi;
     }
     if (rider_filter.detach_candidate_samples < 0xff) {
-        rider_filter.detach_candidate_samples++;
+        ++rider_filter.detach_candidate_samples;
     }
-    drop_centi = (int16_t)(rider_filter.detach_peak_centi -
-                           rider_filter.filtered_temperature_centi);
-    if (rider_filter.detach_candidate_samples >=
-            RIDER_TEMP_FILTER_DETACH_CONFIRM_SAMPLES &&
-        drop_centi >= RIDER_TEMP_FILTER_DETACH_MIN_DROP_CENTI) {
-        rider_filter.detach_latched = 1;
+    if (rider_filter.detach_candidate_samples >= RIDER_TEMP_FILTER_DETACH_CONFIRM_SAMPLES &&
+        rider_filter.detach_peak_centi - current >= RIDER_TEMP_FILTER_DETACH_MIN_DROP_CENTI) {
+        latch_detach();
+        return;
+    }
+
+    if (rider_filter.requalifying) {
+        if (slope > RIDER_TEMP_FILTER_DETACH_SLOPE_CPM &&
+            current > RIDER_TEMP_FILTER_OFF_BODY_MAX_CENTI) {
+            return;
+        }
+        rider_filter.requalifying = 0;
+        rider_filter.stable_samples = 0;
+    }
+    if (current <= RIDER_TEMP_FILTER_OFF_BODY_MAX_CENTI) {
+        rider_filter.stable_samples = 0;
         rider_filter.detach_recovery_samples = 0;
+        return;
+    }
+    /* A sustained rebound through the pre-drop level may never form a
+     * plateau. Require consecutive evidence before restarting qualification. */
+    if (current >= rider_filter.detach_peak_centi && slope >= 0) {
+        ++rider_filter.detach_recovery_samples;
+    } else {
+        rider_filter.detach_recovery_samples = 0;
+    }
+    /* Compare the whole window against its origin, not adjacent readings:
+     * a slow persistent fall is not a stable plateau. */
+    int delta = current - rider_filter.plateau_centi;
+    if (!rider_filter.stable_samples || delta > RIDER_TEMP_FILTER_PLATEAU_CENTI ||
+        delta < -RIDER_TEMP_FILTER_PLATEAU_CENTI) {
+        rider_filter.plateau_centi = current;
+        rider_filter.stable_samples = 1;
+    } else {
+        ++rider_filter.stable_samples;
+    }
+    if (rider_filter.stable_samples >= RIDER_TEMP_FILTER_REVIEW_SAMPLES ||
+        rider_filter.detach_recovery_samples >= RIDER_TEMP_FILTER_TYPICAL_SAMPLES) {
+        rider_filter.requalifying = 1;
+        rider_filter.detach_recovery_samples = 0;
+        rider_filter.contact_samples = 0;
+        rider_filter.typical_samples = 0;
+        rider_filter.skin_trusted_latched = 0;
     }
 }
 
@@ -193,7 +229,7 @@ static void rider_filter_update_detach_candidate(int16_t slope)
  * cooling event, so one low sample cannot revoke a valid wear episode. */
 static void rider_filter_update_off_body_dwell(void)
 {
-    if (!rider_filter.skin_trusted_latched ||
+    if ((!rider_filter.skin_trusted_latched && !rider_filter.detach_candidate_samples) ||
         rider_filter.filtered_temperature_centi >
             RIDER_TEMP_FILTER_OFF_BODY_MAX_CENTI) {
         rider_filter.off_body_samples = 0;
@@ -205,8 +241,7 @@ static void rider_filter_update_off_body_dwell(void)
     }
     if (rider_filter.off_body_samples >=
         RIDER_TEMP_FILTER_OFF_BODY_CONFIRM_SAMPLES) {
-        rider_filter.detach_latched = 1;
-        rider_filter.detach_recovery_samples = 0;
+        latch_detach();
         rider_filter.detach_peak_centi =
             rider_filter.contact_peak_centi
                 ? rider_filter.contact_peak_centi
@@ -217,7 +252,7 @@ static void rider_filter_update_off_body_dwell(void)
 /** Return whether either cooling detector is withholding trusted timelines. */
 static uint8_t rider_filter_detach_candidate_active(void)
 {
-    return rider_filter.detach_candidate_samples ||
+    return (rider_filter.detach_candidate_samples && !rider_filter.requalifying) ||
            rider_filter.off_body_samples;
 }
 
@@ -246,15 +281,16 @@ void rider_temp_filter_consume(const rider_temperature_sample_t *sample,
         return;
     }
     if (!sample) {
+        rider_temp_filter_interrupt();
         rider_filter_set_invalid(output, RIDER_TEMP_STATUS_NO_DEVICE,
                                  RIDER_TEMP_STATE_STALE);
         return;
     }
 
     if (rider_filter.have_sequence) {
-        if (sample->sequence <= rider_filter.last_sequence) {
-            rider_filter_reset_history();
-            rider_filter_set_invalid(output, sample->status,
+        if ((int32_t)(sample->sequence - rider_filter.last_sequence) <= 0) {
+            rider_temp_filter_interrupt();
+            rider_filter_set_invalid(output, RIDER_TEMP_STATUS_STALE,
                                      RIDER_TEMP_STATE_STALE);
             return;
         }
@@ -264,15 +300,15 @@ void rider_temp_filter_consume(const rider_temperature_sample_t *sample,
     rider_filter.have_sequence = 1;
 
     if (!sample->valid || sample->status != RIDER_TEMP_STATUS_OK) {
-        rider_filter_reset_history();
+        rider_temp_filter_interrupt();
         rider_filter_set_invalid(output, sample->status,
                                  rider_filter_invalid_state(sample->status));
         return;
     }
 
-    /* A long gap must never be bridged by the filter or the core model. */
+    /* A missing sample must never be bridged by the filter or the core model. */
     if (sequence_gap > RIDER_TEMP_FILTER_MAX_GAP_SAMPLES) {
-        rider_filter_reset_history();
+        rider_temp_filter_interrupt();
         rider_filter_set_invalid(output, sample->status,
                                  RIDER_TEMP_STATE_STALE);
         return;
@@ -282,17 +318,22 @@ void rider_temp_filter_consume(const rider_temperature_sample_t *sample,
      * window rejects ordinary off-body room temperatures such as 23 C. */
     if (sample->temperature_centi < RIDER_CORE_TEMP_WEAR_MIN_CENTI ||
         sample->temperature_centi > RIDER_CORE_TEMP_WEAR_MAX_CENTI) {
-        rider_filter_reset_history();
+        rider_temp_filter_interrupt();
         rider_filter_set_invalid(output, RIDER_TEMP_STATUS_NOT_WORN,
                                  RIDER_TEMP_STATE_NOT_WORN);
         return;
     }
 
     /* A confirmed detach stays latched until a fresh run returns close to the
-     * pre-drop contact temperature.  The broad 32~40 C evidence band alone is
+     * pre-drop contact temperature.  The broad 33.5~41 C evidence band alone is
      * insufficient because an off-body probe can settle inside that band. */
     if (rider_filter.detach_latched) {
+        if (sample->temperature_centi < rider_filter.trough_centi) {
+            rider_filter.trough_centi = sample->temperature_centi;
+        }
         if (rider_filter_in_typical_band(sample->temperature_centi) &&
+            sample->temperature_centi - rider_filter.trough_centi >=
+                RIDER_TEMP_FILTER_REWARM_CENTI &&
             sample->temperature_centi >=
                 rider_filter.detach_peak_centi -
                     RIDER_TEMP_FILTER_REATTACH_MARGIN_CENTI) {
@@ -342,7 +383,9 @@ void rider_temp_filter_consume(const rider_temperature_sample_t *sample,
     }
 
     rider_filter_update_detach_candidate(slope);
-    rider_filter_update_off_body_dwell();
+    if (!rider_filter.detach_latched) {
+        rider_filter_update_off_body_dwell();
+    }
     if (rider_filter.detach_latched) {
         rider_filter_set_invalid(output, RIDER_TEMP_STATUS_NOT_WORN,
                                  RIDER_TEMP_STATE_DETACH_SUSPECTED);
@@ -363,8 +406,13 @@ void rider_temp_filter_consume(const rider_temperature_sample_t *sample,
     if (!rider_filter.skin_trusted_latched &&
         rider_filter.contact_samples >= RIDER_TEMP_FILTER_TRUSTED_SAMPLES) {
         /* Trust is latched for this continuous wear episode. The typical
-         * 32~40 C band is deliberately not a shortcut: five plausible values
+         * 33.5~41 C band is deliberately not a shortcut: five plausible values
          * fill the median filter but cannot prove durable skin contact. */
+        if (rider_filter.requalifying) {
+            rider_filter.detach_candidate_samples = 0;
+            rider_filter.stable_samples = 0;
+            rider_filter.requalifying = 0;
+        }
         rider_filter.skin_trusted_latched = 1;
         rider_filter.contact_peak_centi =
             rider_filter.filtered_temperature_centi;
@@ -372,7 +420,7 @@ void rider_temp_filter_consume(const rider_temperature_sample_t *sample,
                rider_filter.filtered_temperature_centi >
                    rider_filter.contact_peak_centi) {
         /* Keep the pre-drop trusted peak so slow detach recovery cannot be
-         * satisfied by an ambient plateau that merely re-enters 32~40 C. */
+         * satisfied by an ambient plateau that merely re-enters 33.5~41 C. */
         rider_filter.contact_peak_centi =
             rider_filter.filtered_temperature_centi;
     }

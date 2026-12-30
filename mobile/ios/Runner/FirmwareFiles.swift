@@ -1,8 +1,9 @@
 import Flutter
 import Foundation
+import UIKit
 
 /// The document may arrive before Dart subscribes to the event channel.
-final class FirmwareFiles: NSObject, FlutterStreamHandler {
+final class FirmwareFiles: NSObject, FlutterStreamHandler, FlutterSceneLifeCycleDelegate {
   private var sink: FlutterEventSink?
   private var pending: [String: Any]?
   private var generation = 0
@@ -22,7 +23,28 @@ final class FirmwareFiles: NSObject, FlutterStreamHandler {
     return nil
   }
 
-  func open(_ url: URL) {
+  // On cold launch UIKit delivers the document with the scene connection.
+  func scene(
+    _ scene: UIScene,
+    willConnectTo session: UISceneSession,
+    options connectionOptions: UIScene.ConnectionOptions?
+  ) -> Bool {
+    openFirmware(in: connectionOptions?.urlContexts ?? [])
+  }
+
+  func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) -> Bool {
+    openFirmware(in: contexts)
+  }
+
+  private func openFirmware(in contexts: Set<UIOpenURLContext>) -> Bool {
+    guard let url = contexts.first(where: {
+      $0.url.isFileURL && $0.url.pathExtension.lowercased() == "ufw"
+    })?.url else { return false }
+    open(url)
+    return true
+  }
+
+  private func open(_ url: URL) {
     generation += 1
     let request = generation
     pending = nil

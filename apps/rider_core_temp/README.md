@@ -1,14 +1,14 @@
-# Rider CoreTemp 固件
+# OpenCoreBodyTemp 固件
 
 [项目首页](../../README.md) · [Linux 构建与离线打包](../../docs/build.md) · [板级脚位](docs/BOARD_PINOUT.md) · [BLE 协议](docs/BLE_PROTOCOL.md) · [串口调试](DEBUG.md) · [算法记录](../../docs/algorithm.md)
 
-当前穿戴板使用 `v004`。在 [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) 的成功运行中下载 `rider-core-temp-firmware-v004`。本地构建时在 Linux x86_64 安装[工具链与依赖](../../docs/build.md#固件)，从仓库根目录运行 `./scripts/build-firmware.sh`，在 `dist/firmware/` 取 ELF、FW、UFW 和 SHA-256 清单。先核对板型。SDK 默认目标仍用于旧 LDO 板。
+OCBT-T1 使用内部板级配置 `v004`，普通固件按 `OCBT-T1-<版本>` 命名。在 [Firmware release](https://github.com/L-X-J/OpenCoreBodyTemp/actions/workflows/firmware-release.yml) 的成功运行中下载 `OCBT-T1-firmware`。本地构建时在 Linux x86_64 安装[工具链与依赖](../../docs/build.md#固件)，从仓库根目录运行 `./scripts/build-firmware.sh`，在 `dist/firmware/` 取 ELF、FW、UFW 和 SHA-256 清单。先核对板型。SDK 默认目标仍用于旧 LDO 板。
 
 ## 模块职责
 
-`apps/rider_core_temp` 是 AC632N（bd19）上的独立 BLE 外设应用。它只负责 Rider CoreTemp 产品的应用编排、CORE 兼容 GATT 协议、M601 温度传感器适配和产品级板卡配置；产品协议不得放入 `apps/common` 或 `cpu/bd19`。
+`apps/rider_core_temp` 是 AC632N（bd19）上的独立 BLE 外设应用。它只负责 OpenCoreBodyTemp 产品的应用编排、CORE 兼容 GATT 协议、M601 温度传感器适配和产品级板卡配置；产品协议不得放入 `apps/common` 或 `cpu/bd19`。
 
-设备名固定为 `ICXL-RTemp`，只启用 BLE 外设角色：经典蓝牙、SPP、BLE Client、运行态 USB、音频和演示按键逻辑均关闭。旧板固件关闭片内充电，v0.0.4 固件启用 AC6321A4 片内充电。为兼容标准体温码表和 DURA/COROS，主广播同时包含 Flags、Core 128-bit Service UUID 和 Health Thermometer `0x1809`；主动扫描响应包含 `0x1809`、完整设备名和有效时的 Manufacturer Data。码表作为 BLE Central 会在扫描后自动连接、发现其支持的 GATT UUID，并按标准流程读取/打开 CCCD；固件不要求用户手工操作。CORE-aware 码表可从 `0x2101` 一次取得 Skin 与 Core，标准-only 码表可从 `0x1809/0x2A1C` 取得 Core。连接阶段必须按 GATT UUID 发现服务，不依赖广播名称或服务序号。CORE 的公开 GATT 特征安全权限为 None；Security Manager 只被动响应 Central 发起的无输入/无输出 Just Works，不主动发起配对、不要求 PIN 或人工确认。
+固件名、广播名、GAP 设备名和 DIS 型号统一为 `OCBT-T1`，只启用 BLE 外设角色：经典蓝牙、SPP、BLE Client、运行态 USB、音频和演示按键逻辑均关闭。旧板固件关闭片内充电，v0.0.4 固件启用 AC6321A4 片内充电。为兼容标准体温码表和 DURA/COROS，主广播同时包含 Flags、Core 128-bit Service UUID 和 Health Thermometer `0x1809`；主动扫描响应包含 `0x1809`、完整设备名和有效时的 Manufacturer Data。码表作为 BLE Central 会在扫描后自动连接、发现其支持的 GATT UUID，并按标准流程读取/打开 CCCD；固件不要求用户手工操作。CORE-aware 码表可从 `0x2101` 一次取得 Skin 与 Core，标准-only 码表可从 `0x1809/0x2A1C` 取得 Core。连接阶段必须按 GATT UUID 发现服务，不依赖广播名称或服务序号。CORE 的公开 GATT 特征安全权限为 None；Security Manager 只被动响应 Central 发起的无输入/无输出 Just Works，不主动发起配对、不要求 PIN 或人工确认。
 
 [DURA 心率接入、协议映射与真机验收](docs/BLE_PROTOCOL.md#dura-心率接入)。在既有 VERTIX 2S → DURA 心率链路上，DURA 经控制点写入 Rider。手机可同时连接并订阅原调试特征。
 
@@ -157,7 +157,7 @@ profile 使用 `include/core_temp_profile.h` 中的静态 ATT 数据，所有多
 | Core Body Temperature Service | `00002100-5B1E-4347-B07C-97B514DAE121` | service | - | - |
 | Core Body Temperature | `00002101-5B1E-4347-B07C-97B514DAE121` | Read, Notify | `0x000E` | `0x000F` |
 | CoreTemp Control Point | `00002102-5B1E-4347-B07C-97B514DAE121` | Write, Indicate | `0x0011` | `0x0012` |
-| Health Thermometer / Temperature Measurement | `0x1809` / `0x2A1C` | Read, Notify | `0x0015` | `0x0016` |
+| Health Thermometer / Temperature Measurement | `0x1809` / `0x2A1C` | Indicate（`02 00`） | `0x0015` | `0x0016` |
 | Health Thermometer / Temperature Type | `0x1809` / `0x2A1D` | Read | `0x0018` | - |
 | Battery / Battery Level | `0x180F` / `0x2A19` | Read, Notify | `0x001B` | `0x001C` |
 | Device Information / Manufacturer Name | `0x180A` / `0x2A29` | Read | `0x001F` | - |
@@ -190,7 +190,7 @@ profile 使用 `include/core_temp_profile.h` 中的静态 ATT 数据，所有多
 | 28 | 2 | contact_samples，uint16 LE |
 | 30 | 1 | typical_samples |
 | 31 | 1 | heart_rate |
-| 32..35 | 4 | quality、sensor_status、temperature_state、core_state |
+| 32..35 | 4 | quality、driver_status、temperature_state、core_state |
 | 36 | 1 | [充电状态](docs/BLE_PROTOCOL.md#充电状态) 占高四位，M601 总线标志占最低两位 |
 | 37..40 | 4 | m601_fail_phase、m601_fail_streak、model_version、heart_rate_used |
 
@@ -198,27 +198,27 @@ profile 使用 `include/core_temp_profile.h` 中的静态 ATT 数据，所有多
 
 ## Flutter 配套 / 调试 App
 
-配套 App 工程位于 [`mobile`](../../mobile/)。扫描设备名 `ICXL-RTemp`，连上后先抬 MTU 再订阅 `0x2111`，展示传感器和电量状态、三条温度曲线（原始 / 滤波皮温 / 核心）并支持 CSV 导出。协议细节以 [`docs/BLE_PROTOCOL.md`](docs/BLE_PROTOCOL.md) 为准。App 只解码协议字段，不重新实现温度滤波或 Core 算法。
+配套 App 工程位于 [`mobile`](../../mobile/)。扫描广播名以 `OCBT-` 开头的设备以及旧名 `ICXL-RTemp` 的设备，连上后先抬 MTU 再订阅 `0x2111`，展示传感器和电量状态、三条温度曲线（原始 / 滤波皮温 / 核心）并支持 CSV 导出。协议细节以 [`docs/BLE_PROTOCOL.md`](docs/BLE_PROTOCOL.md) 为准。App 只解码协议字段，不重新实现温度滤波或 Core 算法。
 
 ### 设备循环日志
 
-从 0.5.0 开始，无需手机连接，设备每 5 秒记录一次皮温、已发布核心估值、心率、电量、充电状态和区间内的电源键事件。关机时如还有未写出的按键，额外写最后一条。温度无效和未收到心率都保留缺失信息。使用 [App 1.3.0](../../mobile/README.md#设备日志导出) 可以还原 CSV。读写契约见[设备循环日志](docs/BLE_PROTOCOL.md#设备循环日志)。
+固件 0.6.2 每 5 秒写 LOG2，未连接手机也会记录。除皮温、已发布核心估值、心率、电量、充电和按键外，分开保存 M601 未滤波值、驱动状态、接触温度、佩戴判定、新鲜度、预热进度、心率参与和区间错误。关机有待记按键时补一条。无效温度留空。[App 1.6.2+11](../../mobile/README.md#设备日志导出) 可导出 LOG1、LOG2 和混合快照。旧 App 不能读取新版协议。升级前先导出重要历史，避免环形覆盖。
 
 AC6321A4 使用 512 KiB Flash。单备份打包配置将 VM 下限设为 72 KiB，保留 RCSP 升级所需的至少 68 KiB。独立 `RLOG` 为 64 KiB，当前打包范围为 `[0x6e000, 0x7e000)`。固件必须先从 SDK 取得同名分区并核对地址、长度和容量，检查失败时禁用日志。旧布局的 EXIF 和 BTIF 地址会变化，首次迁移要验证有线恢复、设备身份和升级兼容性，不能凭分区空间检查认定 OTA 已可用。
 
-16 个 4 KiB 扇区各有 16 字节头、100 字节提交位图和 796 个 5 字节槽。每条记录写入并回读成功后才提交。重启后只恢复连续已提交的记录，遇到未写完的尾部跳至下一扇区。循环覆盖按整扇区淘汰，连续运行通常保留约 16 小时 35 分至 17 小时 41 分的数据，频繁重启、分段和异常掉电会缩短时长。
+16 个 4 KiB 扇区各有 16 字节头、23 字节提交位图、184 个槽，每槽 20 字节数据加 2 字节 CRC。连续采样每扇区扣一个锚点，按扇区轮转保留约 3 小时 49 分至 4 小时 04 分。重启、断电、补记按键和额外分段会缩短时长。旧 LOG1 扇区保留至正常轮转，升级不批量擦除。记录宽度、混合分页、CRC 及回退限制见[日志协议](docs/BLE_PROTOCOL.md#设备循环日志)。
 
 ### OTA 边界
 
 当前板级 `board_ac632n_rider_global_build_cfg.h` 将 `CONFIG_APP_OTA_ENABLE` 设为 `1`，双备份仍为 `0`。Rider profile 编译 RCSP `AE00/AE01/AE02` 服务，通过 `RCSP_BTMATE_EN`、`RCSP_UPDATE_EN` 打开 BLE OTA 命令路径。单备份模式的 `EXIF` 区域由后处理配置生成。
 
-[配套 App](../../mobile/README.md#在线更新) 支持在线下载、选择本地 `.ufw` 和从系统打开文件。新特征 `2131` 仅报告板型登记及分区状态，设备实际版本仍只读 `2A26`。普通固件只能读取板型登记。旧设备先由维护者[核板和有线登记](../../docs/build.md#首次登记-v004)。升级确认前复读版本、板型和电量，确认后才向杰理 SDK 移交连接。传输完成后重连原设备并读取 `2A26`，与目标版本完全一致才算成功。
+[配套 App](../../mobile/README.md#在线更新) 支持在线下载、选择本地 `.ufw` 和从系统打开文件。新特征 `2131` 仅报告板型登记及分区状态，设备实际版本仍只读 `2A26`。普通固件只能读取板型登记。研发阶段 App 1.6.3 起允许未登记或缺少 `2131` 的设备升级。App 1.6.4 起按 `2A24` 型号匹配固件，兼容历史 v004 文件名。App 1.6.5 起允许广播 `ICXL-RTemp` 且型号为 `CoreTemp-Rider` 的兼容设备升级到 OCBT-T1。升级确认前复核型号、版本、可用的兼容状态和电量，确认后才向杰理 SDK 移交连接。传输完成后重连原设备并读取 `2A26`，与目标版本完全一致才算成功。
 
 实机仍需验证认证、文件信息、分块 ACK、校验和重启。此前 [0.3.1-rc.1 升级 0.4.0 的实测](../../docs/build.md#ota-实机记录) 在 `0xE1` 查询文件偏移时超时。[0.5.0 的分区布局](../../docs/build.md#flash-分区) 有变化，从更早版本跨越此边界必须有线迁移。
 
-## 0.6.0 骑行核心温度估算
+## 0.6.2 骑行核心温度估算
 
-产品版本由 `include/rider_core_temp.h` 的 `RIDER_CORE_TEMP_FIRMWARE_VERSION` 定义。当前 Firmware Revision 为 `0.6.0`，诊断帧中的 `model_version` 为 `2`。本次增加只读升级兼容性特征，沿用 0.5.0 的算法、调试帧和日志分区。
+产品版本由 `include/rider_core_temp.h` 的 `RIDER_CORE_TEMP_FIRMWARE_VERSION` 定义。当前 Firmware Revision 为 `0.6.2`，诊断帧中的 `model_version` 为 `2`。保留 Core V2 的冷启动和心率门槛、原分区与调试帧长度。偏移 33 记录独立的采集状态，佩戴状态见偏移 34。
 
 | 阶段 | 实际输出 |
 |---|---|
@@ -230,7 +230,7 @@ AC6321A4 使用 512 KiB Flash。单备份打包配置将 VM 下限设为 72 KiB�
 
 V2 依据 [Buller 等 2013 年的逐分钟心率模型](https://pubmed.ncbi.nlm.nih.gov/23780514/)，采用扩展卡尔曼滤波。未知基线时的初始化参考[同团队 2015 年的研究](https://pubmed.ncbi.nlm.nih.gov/25967760/)。M601 皮温用于确认佩戴并作为独立测量输出。10 分钟预热是 Rider 的工程门槛。接收到心率是本产品约定的骑行触发条件，休息时持续转发的心率也可能触发。当前 `EXPERIMENTAL` 候选尚未用本板、本佩戴位置及骑行者的参考核心温度验证，不能据此保证个人误差或诊断热病。0.2.0 的 V1 皮温模型、旧 Q8 系数及其验证标志只用于历史比较，不能认证 V2。
 
-`2101` 依 flags 发送有效的皮温、心率等字段，核心无效时发送 `FF 7F`。HTS 的订阅方若已收到有效核心温度，失效时收到一次 IEEE 11073 NaN（成功发送后暂停），读取时也返回 NaN。核心温度及广播不使用皮温替代。BLE Quality & State 的 `0x10/0x20` 反映心率的接收状态；记录用 `core_data_quality` 只在该次有效估算已采用心率时加 16。协议示例、断连操作和检查项见[心率接入说明](docs/BLE_PROTOCOL.md#dura-心率接入)。
+`2101` 依 flags 发送有效的皮温、心率等字段，核心无效时发送 `FF 7F`。HTS 的订阅方若已收到有效核心温度，失效时收到一次 IEEE 11073 NaN（成功发送后暂停）。HTS 改为 Indicate，静态类型由 `2A1D` 提供。核心温度及广播不使用皮温替代。BLE Quality & State 的 `0x10/0x20` 反映心率的接收状态；记录用 `core_data_quality` 只在该次有效估算已采用心率时加 16。协议示例、断连操作和检查项见[心率接入说明](docs/BLE_PROTOCOL.md#dura-心率接入)。
 
 Battery Level 使用 AC632N 的 `AD_CH_VBAT` 估算。默认旧板沿用 3.30–4.20 V 曲线。v0.0.4 在读数低于 2.73 V 时报告 0%，从 2.73 V 到 4.13 V 之间报告 1–99%，达到 4.13 V 报告 100%。4.13 V 对应片内充电电压档的标称值。电池端实测上限仍为 4.20 V。固件未启用自动低压关机，BLE 电量不能用来代替电池保护。
 
@@ -254,11 +254,13 @@ PB7 (`IO_PORTB_07`) 由 M601 1-Wire 总线独占：
 
 `-40.00°C` 到 `125.00°C` 是 M601 的电气/物理读数范围，不是佩戴判定。应用估算层另用默认 `30.00°C` 到 `45.00°C` 的产品区间过滤环境读数；例如脱离人体后常见的 `23.00°C` 会被标记为 `RIDER_TEMP_STATUS_NOT_WORN`（status=4），不会成为有效核心温度。该区间定义在 `include/rider_core_temp.h`，量产时可按结构和实测校准。
 
-无设备、CRC 失败、未佩戴或样本陈旧时，固件撤销不可用的体温字段。通过 M601 校验后，还需连续约 30 秒有效接触才建立可信皮温。重新佩戴须重新完成贴肤判定与 V2 冷启动。
+无设备、CRC 失败、未佩戴或样本陈旧时，固件撤销不可用的体温字段。通过 M601 校验后，还需连续约 30 秒有效接触才建立可信皮温。疑似脱落若累计降幅不足 0.50°C，在高于 31.50°C 时复核稳定平台 10 个样本或完整回升 5 个样本，再重新确认接触 30 个样本。期间继续监测累计降幅。真实脱落锁定后须取得重新升温和贴肤证据，再重新确认接触及 V2 冷启动。见[算法说明](../../docs/algorithm.md)。
+
+M601 每次转换完成即提交采样，CRC 错误仅重读一次暂存器。总线持续为低、全零数据、无 presence 和定时器异常均不生成温度。LOG2 记录区间最终失败次数及 CRC 重试次数，便于追踪 5 秒采样点之间短暂的读数故障。
 
 ## 串口诊断日志
 
-当前排障配置的 boot/OTA 调试和应用 UART0 统一从 `PA0` 输出（芯片夹接线），终端固定使用 `115200 / 8N1 / no flow control / ASCII`；源码或配置修改后必须重新编译并烧录，旧镜像不会自动改变。串口脚位、波特率分频、ASCII 日志约束、字段说明和排障顺序见独立文档：[Rider CoreTemp 调试说明](./DEBUG.md)。
+当前排障配置的 boot/OTA 调试和应用 UART0 统一从 `PA0` 输出（芯片夹接线），终端固定使用 `115200 / 8N1 / no flow control / ASCII`；源码或配置修改后必须重新编译并烧录，旧镜像不会自动改变。串口脚位、波特率分频、ASCII 日志约束、字段说明和排障顺序见独立文档：[OpenCoreBodyTemp 调试说明](./DEBUG.md)。
 
 ## 构建和验证
 
@@ -270,7 +272,7 @@ make ac632n_rider_core_temp
 
 ### Windows Workbench 构建和烧录
 
-Rider CoreTemp 的 bd19 Makefile 必须保留 `CONFIG_DATA_TRANS_CASE_ENABLE`。该宏让
+OpenCoreBodyTemp 的 bd19 Makefile 必须保留 `CONFIG_DATA_TRANS_CASE_ENABLE`。该宏让
 `cpu/bd19/tools/download.c` 生成标准的 `download/data_trans/download.bat` 调用；如果缺少它，
 构建仍可能成功并生成 `app.bin`，但 Windows 后处理脚本只会打包文件，不会真正写入开发板，
 Workbench 会显示“设备离线”。

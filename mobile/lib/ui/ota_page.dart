@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icxl_rtemp_companion/app_info.dart';
 import 'package:icxl_rtemp_companion/ble/ble_controller.dart';
 import 'package:icxl_rtemp_companion/models/device_status.dart';
 import 'package:icxl_rtemp_companion/ota/firmware.dart';
@@ -177,7 +178,7 @@ class _OtaPageState extends State<OtaPage> {
               style: AppTokens.target,
             ),
             Text(
-              'v004 · ${release.sizeLabel} · GitHub Releases',
+              '$deviceModel · ${release.sizeLabel} · GitHub Releases',
               style: AppTokens.note,
             ),
             const SizedBox(height: 12),
@@ -222,7 +223,7 @@ class _OtaPageState extends State<OtaPage> {
         scrollable: true,
         content: Text(
           '${widget.target.deviceId}\n${file.name}\n\n'
-          '请确认固件来源和板型匹配。单备份升级中断可能需要有线恢复。'
+          '请核对固件来源和设备型号。单备份升级中断可能需要有线恢复。'
           '请断开码表等其他连接，保持供电，升级时不要退出 App。',
         ),
         actions: [
@@ -335,7 +336,7 @@ class _OtaPageState extends State<OtaPage> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Text(
-                                    status.deviceName ?? 'ICXL-RTemp',
+                                    status.deviceName ?? deviceModel,
                                     style: AppTokens.objectTitle,
                                   ),
                                   const SizedBox(height: 4),
@@ -392,7 +393,10 @@ class _OtaPageState extends State<OtaPage> {
         : widget.controller.packageBlockReason(widget.target, file);
     final sameDevice = widget.controller.otaTarget == widget.target;
     return [
-      if (blocked != null) ...[
+      if (blocked != null &&
+          (file != null ||
+              !sameDevice ||
+              blocked != widget.updates?.blocked)) ...[
         Text(blocked, style: AppTokens.status),
         const SizedBox(height: 12),
       ],
@@ -405,7 +409,7 @@ class _OtaPageState extends State<OtaPage> {
       if (file == null && (widget.updates?.latest == null || !sameDevice)) ...[
         Text('本地升级包', style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
-        const Text('从手机文件中选择与这块 Rider 板匹配的 .ufw 文件。'),
+        const Text('从手机中选择与设备型号匹配的 .ufw 文件。'),
       ],
       if (file != null) ...[
         Text(
@@ -451,9 +455,9 @@ class _OtaPageState extends State<OtaPage> {
         ),
       const SizedBox(height: 24),
       const Text('升级会暂停采集并自动重连。请让手机靠近设备，保持此页打开。'),
-      if (file != null && file.name.toLowerCase().contains('-v004-')) ...[
+      if (file?.modelHint == deviceModel) ...[
         const SizedBox(height: 8),
-        const Text('v004 固件仅适用于装有 L2、C13 的 DC/DC 片内充电板。'),
+        const Text('此固件仅适用于 $deviceModel，请在升级前核对设备型号。'),
       ],
       if (status.firmwareVersion == '0.3.1-rc.1') ...[
         const SizedBox(height: 8),
@@ -563,7 +567,7 @@ class _OtaPageState extends State<OtaPage> {
       Text(_package!.name),
       const SizedBox(height: 12),
       if (_error != null)
-        Text('$_error\n请保持设备供电，重新连接后核对版本。如无法正常启动，请使用同板型的有线恢复镜像。')
+        Text('$_error\n请保持设备供电，重新连接后核对版本。如无法正常启动，请使用同型号的有线恢复镜像。')
       else if (_revision == null)
         const Text('未能重新连接或读取版本。请保持供电，连接原设备核对版本。')
       else

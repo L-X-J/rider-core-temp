@@ -15,7 +15,7 @@
                 "kind": "build",
                 "isDefault": true
             },
-            "detail": "Rider CoreTemp · AC632N (bd19)"
+            "detail": "OpenCoreBodyTemp · AC632N (bd19)"
         },
         {
             "label": "clean",
@@ -28,7 +28,7 @@
                 "$gcc"
             ],
             "group": "build",
-            "detail": "Rider CoreTemp · AC632N (bd19)"
+            "detail": "OpenCoreBodyTemp · AC632N (bd19)"
         }
     ]
 }

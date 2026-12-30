@@ -22,14 +22,14 @@ class _TestLink extends BleController {
     connection: connected
         ? ConnectionStateUi.connected
         : ConnectionStateUi.disconnected,
-    deviceName: 'Rider test',
+    deviceName: 'OCBT-test',
   );
   @override
   List<ScanResult> get scanResults => [
     ScanResult(
       device: BluetoothDevice.fromId('11:22:33:44:55:66'),
       advertisementData: AdvertisementData(
-        advName: 'Rider test',
+        advName: 'OCBT-test',
         txPowerLevel: null,
         appearance: null,
         connectable: true,
@@ -72,7 +72,8 @@ void main() {
       );
 
       expect(find.text('体验模拟设备'), findsNothing);
-      expect(find.text('Rider test'), findsNothing);
+      expect(find.text('OCBT-test'), findsNothing);
+      expect(find.textContaining('OCBT-T1'), findsOneWidget);
       expect(find.text('11:22:33:44:55:66'), findsNothing);
       expect(find.textContaining('dBm'), findsNothing);
       final device = find.byType(ScanSignal);
@@ -144,7 +145,7 @@ void main() {
             body: StatusPanel(
               status: const DeviceStatus(
                 connection: ConnectionStateUi.connected,
-                deviceName: 'ICXL-RTemp',
+                deviceName: 'OCBT-T1',
                 batteryPercent: 80,
                 firmwareVersion: '0.3.0',
                 flags: 0x20,

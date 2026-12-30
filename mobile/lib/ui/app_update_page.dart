@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icxl_rtemp_companion/app_info.dart';
 import 'package:icxl_rtemp_companion/theme/app_theme.dart';
 import 'package:icxl_rtemp_companion/updates/app_updates.dart';
 import 'package:icxl_rtemp_companion/updates/release.dart';
@@ -34,7 +35,7 @@ class AppUpdatePage extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.all(AppTokens.margin),
                 children: [
-                  const Text('ICXL RTemp', style: AppTokens.headline),
+                  const Text(appName, style: AppTokens.headline),
                   const SizedBox(height: 8),
                   Text(
                     app != null

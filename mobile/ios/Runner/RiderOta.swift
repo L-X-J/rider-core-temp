@@ -143,7 +143,7 @@ private final class RiderOta: NSObject, CBCentralManagerDelegate, CBPeripheralDe
     manager.delegate = self
     manager.logSendData(false)
     manager.mBLE_UUID = device.uuidString
-    manager.mBLE_NAME = peripheral.name ?? "ICXL-RTemp"
+    manager.mBLE_NAME = peripheral.name ?? "OCBT-T1"
     manager.noteEntityConnected()
     auth.delegate = self
     auth.hashResetPair()

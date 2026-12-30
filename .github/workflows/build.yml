@@ -1,4 +1,4 @@
-name: Rider CoreTemp
+name: OpenCoreBodyTemp
 
 on:
   push:
@@ -32,6 +32,7 @@ jobs:
             cpu/bd19
             docs
             tools
+            mobile/test/fixtures
       - name: Check C contracts and calibration
         run: |
           cc --version
@@ -102,7 +103,7 @@ jobs:
           retention-days: 14
 
   firmware:
-    name: AC6321A4 · v004
+    name: AC6321A4 · OCBT-T1
     if: github.event_name != 'push' || github.ref != 'refs/heads/master'
     needs: host
     runs-on: ubuntu-24.04
@@ -127,7 +128,7 @@ jobs:
         run: ./scripts/build-firmware.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rider-core-temp-firmware-v004
+          name: OCBT-T1-firmware
           path: dist/firmware/
           if-no-files-found: error
           retention-days: 14

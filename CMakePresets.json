@@ -3,8 +3,8 @@
   "configurePresets": [
     {
       "name": "clion-ac632n-index",
-      "displayName": "Rider CoreTemp · AC632N",
-      "description": "Index Rider CoreTemp and AC632N (bd19) SDK sources in CLion.",
+      "displayName": "OpenCoreBodyTemp · AC632N",
+      "description": "Index OpenCoreBodyTemp and AC632N (bd19) SDK sources in CLion.",
       "binaryDir": "${sourceDir}/cmake-build-clion",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",

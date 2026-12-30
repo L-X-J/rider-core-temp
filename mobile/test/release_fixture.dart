@@ -66,22 +66,28 @@ class Feed {
     String tag, {
     Map<String, dynamic> fields = const {},
     List<int>? data,
+    String? fileName,
   }) {
     final parsed = ReleaseTag.parse(tag)!;
     final code = parsed.code;
     final version = parsed.version;
-    final name = code == null
-        ? 'rider-core-temp-v004-$version.ufw'
-        : 'rider-core-temp-android-$version-$code-arm64-release.apk';
+    final legacy = tag.startsWith('firmware-v004-');
+    final name =
+        fileName ??
+        (code != null
+            ? 'rider-core-temp-android-$version-$code-arm64-release.apk'
+            : legacy
+            ? 'rider-core-temp-v004-$version.ufw'
+            : 'OCBT-T1-$version.ufw');
     final bytes = data ?? (Uint8List(512)..setAll(496, 'JLUFW'.codeUnits));
     final json = {
-      'schema': 1,
+      'schema': code == null && !legacy ? 2 : 1,
       'product': parsed.product.name,
       'version': version,
       'commit': 'a' * 40,
       'notes': '改善更新流程，升级前请导出记录。',
       if (code == null) ...{
-        'board': 'v004',
+        if (legacy) 'board': 'v004' else 'model': 'OCBT-T1',
         'minimumVersion': '0.5.0',
         'partition': 'rlog64-v1',
         'method': 'jl-rcsp-single-bank',

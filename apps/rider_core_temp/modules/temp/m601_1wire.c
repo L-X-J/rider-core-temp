@@ -69,6 +69,8 @@ static void rider_1wire_unlock(void)
 
 static rider_temperature_sample_t rider_latest_sample;
 static rider_m601_diag_t rider_m601_diag;
+static void (*sample_ready)(const rider_temperature_sample_t *);
+static u32 conversion_started_ms;
 static u16 rider_conversion_timeout;
 static u8 rider_conversion_pending;
 static u8 rider_m601_crc8(const u8 *data, u8 length);
@@ -106,8 +108,8 @@ static void rider_1wire_drive_low(void)
     gpio_direction_output(RIDER_M601_DQ_PORT, 0);
 }
 
-/** Reset the bus and report whether the M601 pulled it low for presence. */
-static u8 rider_1wire_reset_presence(void)
+/** A missing pulse and a stuck low bus have different failure causes. */
+static u8 rider_1wire_reset_phase(u8 missing_phase)
 {
     u8 present;
     u8 dq_idle_high;
@@ -137,7 +139,12 @@ static u8 rider_1wire_reset_presence(void)
         rider_m601_diag.bus_flags &= (u8)~RIDER_M601_BUS_FLAG_PRESENCE;
     }
     rider_delay_us(410);
-    return present;
+    /* A short to ground also looks like a presence pulse. In particular,
+     * nine zero bytes pass Dallas CRC and would decode as exactly 40 C. */
+    if (!dq_idle_high || (present && !gpio_read(RIDER_M601_DQ_PORT))) {
+        return RIDER_M601_PHASE_BUS_LOW;
+    }
+    return present ? RIDER_M601_PHASE_OK : missing_phase;
 }
 
 /** Write one 1-Wire time slot while the caller owns the IRQ critical section. */
@@ -240,6 +247,13 @@ static int rider_m601_decode(const u8 *scratchpad, int16_t *temperature_centi)
     }
 #endif
 
+    u8 any = 0;
+    for (u8 i = 0; i < RIDER_M601_SCRATCHPAD_SIZE; ++i) {
+        any |= scratchpad[i];
+    }
+    if (!any) {
+        return RIDER_TEMP_STATUS_NO_DEVICE;
+    }
     raw_bits = (u16)scratchpad[0] | ((u16)scratchpad[1] << 8);
     temperature = rider_m601_to_centi(raw_bits);
     if (temperature < RIDER_M601_MIN_TEMP_CENTI ||
@@ -259,13 +273,26 @@ static void rider_m601_record_failure(u8 status, u8 phase)
     rider_latest_sample.status = status;
     rider_latest_sample.temperature_centi = 0x7fff;
     rider_m601_diag.fail_phase = phase;
+    rider_m601_diag.last_error_phase = phase;
+    ++rider_m601_diag.failures;
     if (rider_m601_diag.fail_streak < 255) {
         rider_m601_diag.fail_streak++;
     }
+    sample_ready(&rider_latest_sample);
     log_info("M601 sample failure: seq=%u status=%u phase=%u streak=%u bus=0x%02x valid=0\n",
              (unsigned)rider_latest_sample.sequence, (unsigned)status,
              (unsigned)phase, (unsigned)rider_m601_diag.fail_streak,
              (unsigned)rider_m601_diag.bus_flags);
+}
+
+static u8 rider_1wire_reset_presence(u8 missing_phase)
+{
+    u8 phase = rider_1wire_reset_phase(missing_phase);
+    if (phase != RIDER_M601_PHASE_OK) {
+        rider_m601_record_failure(RIDER_TEMP_STATUS_NO_DEVICE, phase);
+        return 0;
+    }
+    return 1;
 }
 
 /** Read and validate the scratchpad after the conversion delay expires. */
@@ -283,57 +310,48 @@ static void rider_m601_complete_conversion(void *priv)
     }
     rider_conversion_pending = 0;
 
-    if (!rider_1wire_reset_presence()) {
-        rider_m601_record_failure(RIDER_TEMP_STATUS_NO_DEVICE,
-                                  RIDER_M601_PHASE_NO_PRESENCE_READ);
+    if (sys_timer_get_ms() - conversion_started_ms >= RIDER_TEMP_STALE_AFTER_TICKS * 1000u) {
+        rider_m601_record_failure(RIDER_TEMP_STATUS_TIMER, RIDER_M601_PHASE_TIMER);
         return;
     }
-
-    rider_1wire_write_byte(0xcc); /* SKIP ROM */
-    rider_1wire_write_byte(0xbe); /* READ SCRATCHPAD */
-    for (index = 0; index < RIDER_M601_SCRATCHPAD_SIZE; ++index) {
-        scratchpad[index] = rider_1wire_read_byte();
-    }
-
-    status = rider_m601_decode(scratchpad, &temperature_centi);
-    /* CRC 失败再读一次暂存器，规避偶发时隙被拉长 */
-    if (status == RIDER_TEMP_STATUS_CRC_ERROR) {
-        if (rider_1wire_reset_presence()) {
-            rider_1wire_write_byte(0xcc);
-            rider_1wire_write_byte(0xbe);
-            for (index = 0; index < RIDER_M601_SCRATCHPAD_SIZE; ++index) {
-                scratchpad[index] = rider_1wire_read_byte();
-            }
-            status = rider_m601_decode(scratchpad, &temperature_centi);
+    /* Retry a CRC failure once, on the same conversion and sequence. */
+    for (unsigned attempt = 0; ; ++attempt) {
+        if (!rider_1wire_reset_presence(RIDER_M601_PHASE_NO_PRESENCE_READ)) {
+            return;
         }
+        rider_1wire_write_byte(0xcc); /* SKIP ROM */
+        rider_1wire_write_byte(0xbe); /* READ SCRATCHPAD */
+        for (index = 0; index < RIDER_M601_SCRATCHPAD_SIZE; ++index) {
+            scratchpad[index] = rider_1wire_read_byte();
+        }
+        status = rider_m601_decode(scratchpad, &temperature_centi);
+        if (status != RIDER_TEMP_STATUS_CRC_ERROR || attempt) {
+            break;
+        }
+        ++rider_m601_diag.crc_retries;
+        rider_m601_diag.last_error_phase = RIDER_M601_PHASE_CRC;
     }
-    rider_latest_sample.sequence++;
-    rider_latest_sample.status = (u8)status;
-    rider_latest_sample.valid = (status == RIDER_TEMP_STATUS_OK);
-    if (rider_latest_sample.valid) {
+    if (status == RIDER_TEMP_STATUS_OK) {
+        ++rider_latest_sample.sequence;
+        rider_latest_sample.valid = 1;
+        rider_latest_sample.status = RIDER_TEMP_STATUS_OK;
         rider_latest_sample.temperature_centi = temperature_centi;
         rider_m601_diag.fail_phase = RIDER_M601_PHASE_OK;
         rider_m601_diag.fail_streak = 0;
+        sample_ready(&rider_latest_sample);
     } else {
-        rider_latest_sample.temperature_centi = 0x7fff;
-        if (status == RIDER_TEMP_STATUS_CRC_ERROR) {
-            rider_m601_diag.fail_phase = RIDER_M601_PHASE_CRC;
-        } else if (status == RIDER_TEMP_STATUS_RANGE_ERROR) {
-            rider_m601_diag.fail_phase = RIDER_M601_PHASE_RANGE;
-        } else {
-            rider_m601_diag.fail_phase = RIDER_M601_PHASE_OK;
-        }
-        if (rider_m601_diag.fail_streak < 255) {
-            rider_m601_diag.fail_streak++;
-        }
+        rider_m601_record_failure(status, status == RIDER_TEMP_STATUS_CRC_ERROR ?
+            RIDER_M601_PHASE_CRC : (status == RIDER_TEMP_STATUS_RANGE_ERROR ?
+            RIDER_M601_PHASE_RANGE : RIDER_M601_PHASE_BUS_LOW));
     }
     rider_m601_log_sample(scratchpad, status, temperature_centi);
     rider_1wire_release();
 }
 
 /** Initialise PB7 and clear any in-flight conversion state. */
-void rider_temp_init(void)
+void rider_temp_init(void (*on_sample)(const rider_temperature_sample_t *))
 {
+    sample_ready = on_sample;
     memset(&rider_latest_sample, 0, sizeof(rider_latest_sample));
     memset(&rider_m601_diag, 0, sizeof(rider_m601_diag));
     rider_latest_sample.status = RIDER_TEMP_STATUS_NO_DEVICE;
@@ -360,11 +378,14 @@ void rider_temp_stop(void)
 void rider_temp_start_conversion(void)
 {
     if (rider_conversion_pending) {
+        if (sys_timer_get_ms() - conversion_started_ms < RIDER_TEMP_STALE_AFTER_TICKS * 1000u) {
+            return;
+        }
+        rider_temp_stop();
+        rider_m601_record_failure(RIDER_TEMP_STATUS_TIMER, RIDER_M601_PHASE_TIMER);
         return;
     }
-    if (!rider_1wire_reset_presence()) {
-        rider_m601_record_failure(RIDER_TEMP_STATUS_NO_DEVICE,
-                                  RIDER_M601_PHASE_NO_PRESENCE_CONVERT);
+    if (!rider_1wire_reset_presence(RIDER_M601_PHASE_NO_PRESENCE_CONVERT)) {
         return;
     }
 
@@ -372,13 +393,13 @@ void rider_temp_start_conversion(void)
              (unsigned)(rider_latest_sample.sequence + 1));
     rider_1wire_write_byte(0xcc); /* SKIP ROM */
     rider_1wire_write_byte(0x44); /* CONVERT T */
+    conversion_started_ms = sys_timer_get_ms();
     rider_conversion_pending = 1;
     rider_conversion_timeout = sys_timeout_add(NULL, rider_m601_complete_conversion,
                                                 RIDER_M601_CONVERT_DELAY_MS);
     if (!rider_conversion_timeout) {
         rider_conversion_pending = 0;
-        rider_m601_record_failure(RIDER_TEMP_STATUS_NO_DEVICE,
-                                  RIDER_M601_PHASE_TIMER);
+        rider_m601_record_failure(RIDER_TEMP_STATUS_TIMER, RIDER_M601_PHASE_TIMER);
         rider_1wire_release();
     }
 }
@@ -387,16 +408,6 @@ void rider_temp_start_conversion(void)
 uint32_t rider_temp_sequence(void)
 {
     return rider_latest_sample.sequence;
-}
-
-/** Copy the latest completed sample without exposing driver-owned storage. */
-int rider_temp_copy_latest(rider_temperature_sample_t *sample)
-{
-    if (!sample || !rider_latest_sample.sequence) {
-        return 0;
-    }
-    memcpy(sample, &rider_latest_sample, sizeof(*sample));
-    return 1;
 }
 
 /** 拷贝 M601 总线诊断供 BLE 0x2111 编码。 */

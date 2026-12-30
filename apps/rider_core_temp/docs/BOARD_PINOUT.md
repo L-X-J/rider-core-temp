@@ -1,4 +1,4 @@
-# Rider CoreTemp 板级脚位说明
+# OpenCoreBodyTemp 板级脚位说明
 
 本文记录 `apps/rider_core_temp` 在 **新生产板** 与 **旧 AC632 DevKit（J12）** 上的 GPIO 对照。量产改脚只修改 `board/bd19/board_ac632n_rider_cfg.h` 中的板级宏，不要在业务模块里写死寄存器。
 

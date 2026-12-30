@@ -11,7 +11,9 @@ abstract final class StatusLabels {
     '无设备', // 1
     'CRC错误', // 2
     '范围错误', // 3
-    '未佩戴', // 4
+    '未佩戴', // 4 (legacy filter status)
+    '数据过期', // 5
+    '采样超时', // 6
   ];
 
   static const List<String> temperatureState = [

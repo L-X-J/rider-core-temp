@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:icxl_rtemp_companion/app_info.dart';
 
 import 'release.dart';
 import 'update_store.dart';
@@ -41,6 +42,10 @@ class GitHubHttp {
   final Request? request;
   final Duration timeout;
   static const _rate = 'rate';
+  static final _assetPath = RegExp(
+    '^/${RegExp.escape(repository)}/releases/download/'
+    r'[A-Za-z0-9.-]+/[A-Za-z0-9._-]+$',
+  );
   static const _hosts = {
     'release-assets.githubusercontent.com',
     'objects.githubusercontent.com',
@@ -106,9 +111,7 @@ class GitHubHttp {
             ? url.path != '/repos/$repository/releases'
             : url.host != 'github.com' ||
                   url.hasQuery ||
-                  !RegExp(
-                    r'^/L-X-J/rider-core-temp/releases/download/[a-z0-9.-]+/[A-Za-z0-9._-]+$',
-                  ).hasMatch(url.path))) {
+                  !_assetPath.hasMatch(url.path))) {
       throw const UpdateError('下载地址不属于官方发布，请重新检查。');
     }
     task?.check();
@@ -119,7 +122,7 @@ class GitHubHttp {
     }
     final client = request == null
         ? (HttpClient()
-            ..userAgent = 'Rider-CoreTemp'
+            ..userAgent = appName
             ..autoUncompress = false
             ..connectionTimeout = timeout)
         : null;
@@ -199,7 +202,8 @@ class GitHubHttp {
     final saved = await store.read(key);
     final stamp = saved['time'];
     final now = DateTime.now().millisecondsSinceEpoch;
-    final cached = saved['data'];
+    // Release URLs and ETags from before a repository rename are stale.
+    final cached = saved['repository'] == repository ? saved['data'] : null;
     final next = saved['hasNext'];
     if (!refresh &&
         cached is List &&
@@ -235,6 +239,7 @@ class GitHubHttp {
         ? next
         : result?.link?.contains('rel="next"') ?? data.length == 100;
     await store.write(key, {
+      'repository': repository,
       'data': data,
       'hasNext': hasNext,
       'etag': result == null ? tag : result.etag,

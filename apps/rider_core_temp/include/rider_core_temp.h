@@ -17,7 +17,9 @@ enum rider_temperature_status {
     RIDER_TEMP_STATUS_NO_DEVICE = 1,
     RIDER_TEMP_STATUS_CRC_ERROR = 2,
     RIDER_TEMP_STATUS_RANGE_ERROR = 3,
-    RIDER_TEMP_STATUS_NOT_WORN = 4,
+    RIDER_TEMP_STATUS_NOT_WORN = 4, /* Filter only. */
+    RIDER_TEMP_STATUS_STALE = 5,
+    RIDER_TEMP_STATUS_TIMER = 6,
 };
 
 /* Contact qualification is independent of both the 1-Wire transport and the
@@ -51,6 +53,14 @@ enum rider_core_temperature_state {
 enum rider_core_model_mode {
     RIDER_CORE_MODEL_SKIN_ONLY = 0,
     RIDER_CORE_MODEL_SKIN_AND_HR = 1,
+};
+
+/* Stable diagnostic IDs in LOG2. Retain the last break through settling. */
+enum rider_core_reset_reason {
+    RIDER_RESET_BOOT, RIDER_RESET_CONTACT, RIDER_RESET_SUSPECT,
+    RIDER_RESET_DETACHED, RIDER_RESET_SENSOR, RIDER_RESET_STALE,
+    RIDER_RESET_HR_ABSENT, RIDER_RESET_HR_TIMEOUT, RIDER_RESET_HR_STREAM,
+    RIDER_RESET_MODEL_RANGE, RIDER_RESET_QUALITY,
 };
 
 enum rider_temperature_quality {
@@ -90,7 +100,7 @@ enum rider_temperature_freshness {
 #define RIDER_TEMP_FILTER_NORMAL_SAMPLES RIDER_TEMP_FILTER_TYPICAL_SAMPLES
 #define RIDER_TEMP_FILTER_NORMAL_MIN_CENTI RIDER_TEMP_FILTER_TYPICAL_MIN_CENTI
 #define RIDER_TEMP_FILTER_NORMAL_MAX_CENTI RIDER_TEMP_FILTER_TYPICAL_MAX_CENTI
-#define RIDER_TEMP_FILTER_MAX_GAP_SAMPLES    3
+#define RIDER_TEMP_FILTER_MAX_GAP_SAMPLES    1
 #define RIDER_TEMP_STALE_AFTER_TICKS         3
 #define RIDER_TEMP_FILTER_EWMA_ALPHA_Q8      64
 #define RIDER_TEMP_FILTER_SLOPE_LIMIT_CPM    150
@@ -100,7 +110,9 @@ enum rider_temperature_freshness {
 #define RIDER_TEMP_FILTER_DETACH_SLOPE_CPM   (-180)
 #define RIDER_TEMP_FILTER_DETACH_CONFIRM_SAMPLES 5
 #define RIDER_TEMP_FILTER_DETACH_MIN_DROP_CENTI 50
-#define RIDER_TEMP_FILTER_DETACH_RECOVERY_SLOPE_CPM 30
+#define RIDER_TEMP_FILTER_REVIEW_SAMPLES       10
+#define RIDER_TEMP_FILTER_PLATEAU_CENTI        2
+#define RIDER_TEMP_FILTER_REWARM_CENTI         15
 #define RIDER_TEMP_FILTER_REATTACH_MARGIN_CENTI 75
 /* Once a wear episode is trusted, a long low-temperature dwell is stronger
  * evidence of an off-body probe than the broad startup protection window. */
@@ -140,7 +152,7 @@ typedef struct {
     int16_t filtered_temperature_centi;
     int16_t slope_centi_per_min;
     uint16_t contact_samples; /* Contiguous valid samples in this wear episode. */
-    uint8_t typical_samples; /* Consecutive samples in the 32~40 C evidence band. */
+    uint8_t typical_samples; /* Consecutive samples in the 33.5~41 C evidence band. */
     uint8_t valid;
     uint8_t skin_trusted;
     uint8_t core_input_valid; /* Trusted and not under detach evaluation. */
@@ -175,7 +187,11 @@ typedef struct {
     uint8_t core_estimate_verified;  /* Held-out validation gate has passed. */
     uint8_t quality;
     uint8_t confidence;
-    uint8_t sensor_status;
+    uint8_t sensor_status; /* Filter status, may be NOT_WORN. */
+    uint8_t driver_status; /* Independent M601 acquisition result. */
+    uint8_t reset_reason;
+    uint8_t resume_warmup;
+    uint32_t sample_ms;
     uint8_t temperature_state;
     uint8_t core_state;
     uint8_t data_freshness;
@@ -191,12 +207,19 @@ typedef struct {
     uint32_t heart_rate_received_ms;
 } rider_temperature_snapshot_t;
 
+static inline uint8_t rider_skin_available(const rider_temperature_snapshot_t *snapshot)
+{
+    return snapshot && snapshot->skin_valid &&
+           snapshot->data_freshness == RIDER_TEMP_FRESHNESS_FRESH &&
+           snapshot->skin_temperature_centi != 0x7fff;
+}
+
 /** Return whether the configured CORE projection has a publishable value. */
 static inline uint8_t rider_core_frame_value_available(
     const rider_temperature_snapshot_t *snapshot)
 {
     if (!snapshot || !snapshot->heart_rate_valid || !snapshot->heart_rate_used ||
-        !snapshot->skin_valid || snapshot->data_freshness != RIDER_TEMP_FRESHNESS_FRESH) {
+        !rider_skin_available(snapshot) || snapshot->core_temperature_centi == 0x7fff) {
         return 0;
     }
 #if RIDER_CORE_TEMP_PUBLISH_MODE == RIDER_CORE_TEMP_PUBLISH_STRICT
@@ -231,28 +254,33 @@ enum {
     RIDER_M601_PHASE_NO_PRESENCE_READ = 2,    /* reset before READ 无 presence */
     RIDER_M601_PHASE_CRC = 3,
     RIDER_M601_PHASE_RANGE = 4,
-    RIDER_M601_PHASE_TIMER = 5,               /* sys_timeout_add 失败 */
+    RIDER_M601_PHASE_TIMER = 5,               /* conversion timer failed or expired */
+    RIDER_M601_PHASE_BUS_LOW = 6,
 };
 
 #define RIDER_M601_BUS_FLAG_PRESENCE   0x01 /* 最近一次 presence 为真 */
 #define RIDER_M601_BUS_FLAG_DQ_IDLE_HI 0x02 /* reset 前 DQ 空闲为高（上拉看起来在） */
 
 typedef struct {
+    uint32_t crc_retries;
+    uint32_t failures;
+    uint8_t last_error_phase;
     uint8_t bus_flags;   /* RIDER_M601_BUS_FLAG_* */
     uint8_t fail_phase;  /* RIDER_M601_PHASE_* */
     uint8_t fail_streak; /* 连续失败次数，饱和 255 */
 } rider_m601_diag_t;
 
-void rider_temp_init(void);
+void rider_temp_init(void (*on_sample)(const rider_temperature_sample_t *));
 void rider_temp_stop(void);
 void rider_temp_start_conversion(void);
 uint32_t rider_temp_sequence(void);
-int rider_temp_copy_latest(rider_temperature_sample_t *sample);
+
 /** 拷贝最新 M601 总线诊断，供 BLE debug 帧编码。 */
 void rider_temp_copy_m601_diag(rider_m601_diag_t *diag);
 
 /** Reset the product-side filter and wear-state machine. */
 void rider_temp_filter_init(void);
+void rider_temp_filter_interrupt(void);
 
 /** Consume one raw sample and produce a filtered contact-temperature state. */
 void rider_temp_filter_consume(const rider_temperature_sample_t *sample,
@@ -281,10 +309,10 @@ void btstack_ble_exit(int param);
 int bt_comm_ble_status_event_handler(struct bt_event *bt);
 int bt_comm_ble_hci_event_handler(struct bt_event *bt);
 
-#define RIDER_CORE_TEMP_NAME "ICXL-RTemp"
+#define RIDER_CORE_TEMP_NAME "OCBT-T1"
 #define RIDER_CORE_TEMP_MANUFACTURER "ICXL"
-#define RIDER_CORE_TEMP_MODEL "CoreTemp-Rider"
-#define RIDER_CORE_TEMP_FIRMWARE_VERSION "0.6.0"
+#define RIDER_CORE_TEMP_MODEL RIDER_CORE_TEMP_NAME
+#define RIDER_CORE_TEMP_FIRMWARE_VERSION "0.6.2"
 
 /* Set only for an inspected board with a matching factory VM record. */
 uint8_t rider_v004_registered(void);

@@ -1,12 +1,14 @@
 # Android APK 构建与签名
 
-[Android 源码](../mobile/) · [构建工作流](../.github/workflows/android-release.yml) · [历史运行](https://github.com/L-X-J/rider-core-temp/actions/workflows/android-release.yml)
+[Android 源码](../mobile/) · [构建工作流](../.github/workflows/android-release.yml) · [历史运行](https://github.com/L-X-J/OpenCoreBodyTemp/actions/workflows/android-release.yml)
 
-App 支持 Android 10 及以上的 ARM64 手机，包名为 `com.icxl.icxl_rtemp_companion`。版本名和版本号取自 [pubspec.yaml](../mobile/pubspec.yaml)。发布更新时递增 `+` 后的版本号，并沿用同一张签名证书。
+OCBT 支持 Android 10 及以上的 ARM64 手机，包名为 `com.icxl.icxl_rtemp_companion`。版本名和版本号取自 [pubspec.yaml](../mobile/pubspec.yaml)。发布更新时递增 `+` 后的版本号，并沿用同一张签名证书。
 
 ## 下载安装
 
-正式版本发布后，从 [GitHub Releases](https://github.com/L-X-J/rider-core-temp/releases) 选择 `android-X.Y.Z-N`，下载 `*-release.apk`、`update.json` 与 `SHA256SUMS` 到同一目录。校验后首次安装，后续在首页选择「App 更新」。iOS 不提供安装包更新。
+正式版本发布后，从 [GitHub Releases](https://github.com/L-X-J/OpenCoreBodyTemp/releases) 选择 `android-X.Y.Z-N`，下载 `*-release.apk`、`update.json` 与 `SHA256SUMS` 到同一目录。校验后首次安装，后续在首页选择「App 更新」。iOS 不提供安装包更新。
+
+**从正式版 1.6.0 迁移**　旧版固定使用旧仓库地址，请从新仓库手动下载并核验 OCBT 1.6.5 或更高版本的 APK。包名和签名一致时可直接覆盖安装。仍广播 `ICXL-RTemp` 的胸带可用新版 App [迁移固件](../mobile/README.md#旧设备迁移)。
 
 验收尚未公开的版本时，登录 GitHub，在 **Actions → Android release APK** 选择 `master` 上签名任务成功的运行，核对提交后下载 **rider-core-temp-android-arm64-release**。解压包内包含可安装的 `*-release.apk` 和 `SHA256SUMS`。签名包保留 14 天。`android-unsigned-*` 是流程中间文件，不能直接安装。
 

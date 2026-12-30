@@ -1,6 +1,6 @@
 # 安全与隐私
 
-发现可能导致未授权操作、数据泄露、异常充电或无法恢复的固件问题时，请勿在公开 Issue 或 PR 中附上敏感细节。先在仓库的 [Security](https://github.com/L-X-J/rider-core-temp/security) 页面查找 **Report a vulnerability**。若入口不可用，请通过维护者已公开的联系方式请求私密沟通渠道。
+发现可能导致未授权操作、数据泄露、异常充电或无法恢复的固件问题时，请勿在公开 Issue 或 PR 中附上敏感细节。先在仓库的 [Security](https://github.com/L-X-J/OpenCoreBodyTemp/security) 页面查找 **Report a vulnerability**。若入口不可用，请通过维护者已公开的联系方式请求私密沟通渠道。
 
 请在私密报告中写明影响的 PCB 版本、固件版本、App 版本、触发条件和可观察的影响。请移除密钥、签名材料、蓝牙地址、设备标识、骑行轨迹和个人生理记录。复现问题优先使用模拟帧和合成 CSV。
 

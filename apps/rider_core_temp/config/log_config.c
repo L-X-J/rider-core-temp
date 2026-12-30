@@ -217,9 +217,16 @@ const char log_tag_const_d_GATT_COMM AT(.LOG_TAG_CONST) = 1;
 const char log_tag_const_w_GATT_COMM AT(.LOG_TAG_CONST) = 1;
 const char log_tag_const_e_GATT_COMM AT(.LOG_TAG_CONST) = 1;
 
+/* Keep per-peer Rider traces and stack warnings. Verbose SDK pairing
+ * traces would push the v004 VM boundary into the next sector. */
+const char log_tag_const_v_RIDER_GATT AT(.LOG_TAG_CONST) = 0;
+const char log_tag_const_i_RIDER_GATT AT(.LOG_TAG_CONST) = 1;
+const char log_tag_const_d_RIDER_GATT AT(.LOG_TAG_CONST) = 0;
+const char log_tag_const_w_RIDER_GATT AT(.LOG_TAG_CONST) = 1;
+const char log_tag_const_e_RIDER_GATT AT(.LOG_TAG_CONST) = 1;
 const char log_tag_const_v_GATT_SERVER AT(.LOG_TAG_CONST) = 0;
-const char log_tag_const_i_GATT_SERVER AT(.LOG_TAG_CONST) = 1;
-const char log_tag_const_d_GATT_SERVER AT(.LOG_TAG_CONST) = 1;
+const char log_tag_const_i_GATT_SERVER AT(.LOG_TAG_CONST) = 0;
+const char log_tag_const_d_GATT_SERVER AT(.LOG_TAG_CONST) = 0;
 const char log_tag_const_w_GATT_SERVER AT(.LOG_TAG_CONST) = 1;
 const char log_tag_const_e_GATT_SERVER AT(.LOG_TAG_CONST) = 1;
 
