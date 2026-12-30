@@ -123,7 +123,7 @@ Offset  长度  字段
 | Heart Rate | `UINT8` | BPM；值 `0` 表示当前没有心率信号 |
 | Heat Strain Index | `UINT8` | 数值 ÷ 10，范围约 `0.0`–`25.4` |
 
-核心温度为 `0x7FFF`（十进制 32767）时表示 Data not available。Rider 0.3.0 在连续约 30 秒有效接触后可上报可信皮温。另有 DURA 转发的新鲜心率时，Core V2 开始分钟估算；冷启动满 10 个完整分钟才发布实验核心温度。心率中断时仍可发送可信皮温。疑似脱落或皮温陈旧会撤回两者。见[算法依据与恢复条件](单M601温度算法研究与验证.md)。
+核心温度为 `0x7FFF`（十进制 32767）时表示 Data not available。Rider 0.3.0 在连续约 30 秒有效接触后可上报可信皮温。另有 DURA 转发的新鲜心率时，Core V2 开始分钟估算；冷启动满 10 个完整分钟才发布实验核心温度。心率中断时仍可发送可信皮温。疑似脱落或皮温陈旧会撤回两者。见[算法依据与恢复条件](algorithm.md)。
 
 #### Quality & State 字段
 
@@ -211,7 +211,9 @@ CORE 的行为：
 |---|---|---|
 | `0x180F` Battery Service | `0x2A19` Battery Level | `UINT8`，范围 `0`–`100`，表示电量百分比 |
 
-本 Rider 固件按上述范围提供 Battery Level。由于目标板没有独立 fuel-gauge，默认以 AC632N `AD_CH_VBAT` 的电压做线性估算（`3.30V=0%`、`4.22V=100%`，超出范围饱和到 0/100）；量产前必须按实际电池、分压网络和校准数据调整阈值。不得把该估算当作精确剩余容量。
+Rider 没有独立电量计，按 AC632N `AD_CH_VBAT` 电压估算百分比。各板型的电压范围见 [Rider BLE 协议](../apps/rider_core_temp/docs/BLE_PROTOCOL.md)。读数达到 100% 不能证明充电已终止。
+
+Rider 0.4.0 的片内充电板通过私有调试帧 `0x2111` 第 36 字节（偏移从 0 起算）的高四位上报[充电状态](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#充电状态)。`0x2A19` 仍只传百分比。配套 App 在旧固件上只显示电量。
 
 ## 7. 广播 Beacon 温度格式
 
@@ -289,7 +291,7 @@ Control Point UUID：
 | `0x12` | 获取已配对 BLE 心率带 MAC 和状态 | index |
 | `0x13` | 直接输入外部心率 | 1 字节 BPM；空参数表示停止外部输入 |
 
-外部心率输入例子：向 Control Point 写入 `13 A8`，表示将外部心率设为 `168 BPM`。持续写入相同 BPM 超过 15 秒时降低输出质量；完全没有新写入超过 10 秒时 Rider 将心率标为 STALE。详见[心率接入和真机验收](../../apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入)。
+外部心率输入例子：向 Control Point 写入 `13 A8`，表示将外部心率设为 `168 BPM`。持续写入相同 BPM 超过 15 秒时降低输出质量；完全没有新写入超过 10 秒时 Rider 将心率标为 STALE。详见[心率接入和真机验收](../apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入)。
 
 ## 9. 码表实现建议
 

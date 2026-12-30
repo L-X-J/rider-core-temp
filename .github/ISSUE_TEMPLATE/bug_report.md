@@ -1,38 +1,20 @@
 ---
-name: Bug report
-about: Create a report to help us improve
-title: ''
-labels: ''
-assignees: ''
-
+name: 问题报告 / Bug report
+about: 复现固件、App、BLE、PCB、外壳或构建问题
+title: "[Bug] "
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+## 现象与最短复现步骤
 
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
+预期发生什么？实际发生什么？是否可以稳定复现？
 
-**Expected behavior**
-A clear and concise description of what you expected to happen.
+## 相关版本
 
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
+- PCB 丝印与固件配置、设备固件版本（0x2A26）
+- App 版本、手机型号与系统
+- 码表型号、心率来源与 BLE 连接顺序
+- 构建问题请提供系统、工具链和提交号
 
-**Desktop (please complete the following information):**
- - OS: [e.g. iOS]
- - Browser [e.g. chrome, safari]
- - Version [e.g. 22]
+## 证据
 
-**Smartphone (please complete the following information):**
- - Device: [e.g. iPhone6]
- - OS: [e.g. iOS8.1]
- - Browser [e.g. stock browser, safari]
- - Version [e.g. 22]
-
-**Additional context**
-Add any other context about the problem here.
+附必要的脱敏日志、截图或器件位号。请移除设备地址和个人骑行数据。安全问题请参阅 SECURITY.md，勿在公开报告中披露敏感细节。

@@ -14,4 +14,4 @@
 
 已通过既有估算器与字节编码的主机回归。临时 GPIO 模拟核对了红灯连接、温度灯就绪三闪后持续熄灭、重新进入和电源按键优先级。双订阅 GATT 模拟核对了有效性条件、失效后一次 NaN、发送忙重试、订阅隔离及 Beacon 更新。这些结果不能替代实际的无线连接或人体温度对照。
 
-[两灯及电源键](../../apps/rider_core_temp/README.md#两盏状态灯与电源键) · [协议、心率与真机验收](../../apps/rider_core_temp/docs/BLE_PROTOCOL.md#真机验收) · [模型依据和验证边界](../../doc/ICXL-CoreTemp-Ride/单M601温度算法研究与验证.md) · [上版离线包](../rider-core-temp-0.2.0/BUILD.md)
+[两灯及电源键](../../apps/rider_core_temp/README.md#两盏状态灯与电源键) · [协议、心率与真机验收](../../apps/rider_core_temp/docs/BLE_PROTOCOL.md#真机验收) · [模型依据和验证边界](../../docs/algorithm.md) · [上版离线包](../rider-core-temp-0.2.0/BUILD.md)

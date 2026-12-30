@@ -14,7 +14,7 @@ Important: A successful CMake code-model build is not evidence that the firmware
 
 Symptom: The local macOS checkout cannot run the q32s firmware build because the Jieli toolchain is absent.
 
-Resolution: Use the configured Windows host `xinlei@192.168.110.192`, project directory `C:\Users\pc\Documents\JL_AC632N`, and load the SSH password from `CXL_SUFACE_GO_PWD` without persisting its value.
+Use the [Linux build instructions](../docs/build.md#固件) or configure a Windows host with q32s. Keep the SSH host, account, checkout path and credentials in local configuration.
 
 Important: Check the remote working tree before building. Preserve any remote Git changes and report them before taking actions that would overwrite or clean files.
 
@@ -22,7 +22,7 @@ Important: Check the remote working tree before building. Preserve any remote Gi
 
 Symptom: Remote `git status` fails with `detected dubious ownership` because the SSH user differs from the Windows project directory owner.
 
-Resolution: Use the command-local exception `git -c safe.directory=C:/Users/pc/Documents/JL_AC632N status --short`; do not change global Git configuration just for the check.
+Check the directory owner before proceeding. For a trusted checkout, limit the exception to one command such as `git -c safe.directory=C:/path/to/rider-core-temp status --short`. Keep global Git settings intact.
 
 Important: The Rider build leaves firmware artifacts untracked in the remote checkout. Do not run `clean`, delete them, or revert remote changes as part of a routine build.
 

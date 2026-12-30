@@ -2,9 +2,11 @@
 
 ## Project Purpose
 
-`JL_AC632N` 是 AC632N/bd19 的 Rider CoreTemp BLE 外设固件工程，负责 M601 温度采集、温度状态/估算、CORE 兼容 GATT 和板级诊断。
+项目 [Rider CoreTemp](../README.md) 包含 AC632N/bd19 固件、PCB、3D 外壳和 Flutter 配套应用。固件负责 M601 温度采集、温度状态与估算、CORE 兼容 GATT 和板级诊断。
 
 ## Architecture
+
+下文中的 PB3、PB5 和 J12 指旧开发板。穿戴板用 PA1 按键、PA7 和 PA8 指示灯。当前产品配置以[板级脚位](../apps/rider_core_temp/docs/BOARD_PINOUT.md)和[项目架构](../AGENT.md)为准。
 
 - `apps/rider_core_temp` 保有 Rider 产品逻辑；`apps/common` 不反向依赖它。
 - `modules/temp` 负责 PB7/M601 采集和温度状态，`modules/bt` 负责 GATT 生命周期/通知，`modules/diag` 负责 J12 诊断和 PB5 输出仲裁，`modules/power` 负责 PB3 电源手势。
@@ -28,11 +30,9 @@
 
 ## Remote Build Environment
 
-- Windows 远程编译主机：`ssh xinlei@192.168.110.192`。
-- 远程项目目录：`C:\Users\pc\Documents\JL_AC632N`。
-- 远程 q32s 工具链位于 `C:\JL\pi32\bin`；项目自带 Make 位于 `C:\Documents and Settings\pc\My Documents\JL_AC632N\tools\utils\make.exe`，可通过 Windows 路径别名访问同一项目。
-- SSH 登录用户与项目目录所有者不同，远程 Git 检查需使用一次性的 `git -c safe.directory=C:/Users/pc/Documents/JL_AC632N status --short`，不要为此修改全局 Git 配置。
-- SSH 密码只从环境变量 `CXL_SUFACE_GO_PWD` 获取；禁止把密码值写入仓库、命令记录或项目记忆。
+- [构建指南](../docs/build.md#固件)记录 Linux 离线打包和 macOS 的 OrbStack 工作流。可选的 Windows 构建机需要安装匹配的 q32s 工具链。
+- 主机地址、登录用户、工作目录和凭据由每位开发者在本机配置。请勿将个人连接信息、密码或密钥写入项目文件或日志。
+- 若 Git 报告 Windows 工作目录与 SSH 登录用户的所有者不一致，先核实目录归属，再按[排障说明](KNOWN_ISSUES.md#windows-git-safe-directory-ownership)处理。
 - 当前 macOS checkout 是受跟踪源码的主工作区；Windows checkout 默认只用于构建、打包和烧录，不通过 SCP 覆盖或直接编辑受跟踪源码。
 - 如果确需在 Windows checkout 修改受跟踪代码，必须先在 Windows 形成提交并推送该提交，再由当前工作区执行 pull/fetch 并合并；不得让 Windows 留有未提交源码差异。Windows 登录用户没有 GitHub 凭据时，只传递 Git commit/bundle，由有凭据的当前工作区代为推送，禁止退回到复制源码文件。
 - 后续远程构建前先在远程目录确认 Git 状态，再执行 `make ac632n_rider_core_temp`；远程命令需按 Windows OpenSSH shell 语法处理路径。

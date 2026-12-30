@@ -1,20 +1,17 @@
 ---
-name: Feature request
-about: Suggest an idea for this project
-title: ''
-labels: ''
-assignees: ''
-
+name: 功能建议 / Feature request
+about: 描述骑行、制作或开发时的具体需求
+title: "[Feature] "
 ---
 
-**Is your feature request related to a problem? Please describe.**
-A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
+## 使用场景
 
-**Describe the solution you'd like**
-A clear and concise description of what you want to happen.
+你在什么设备、PCB 版本或开发环境下遇到了什么限制？
 
-**Describe alternatives you've considered**
-A clear and concise description of any alternative solutions or features you've considered.
+## 希望如何使用
 
-**Additional context**
-Add any other context or screenshots about the feature request here.
+描述一次完整操作，以及你会怎样判断它已经生效。
+
+## 兼容性与取舍
+
+如果涉及现有设备、协议、文件格式、续航或机械结构，请说明需要保持的行为。

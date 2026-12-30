@@ -6,4 +6,4 @@
 
 本版本已通过 Flutter 静态检查、11 项测试和 iOS arm64 模拟器编译。三星手机已确认安装版本和架构。与 Rider 实机的 BLE 联调及 DURA 心率转发尚待验证。
 
-[扫描页预览](scan.png) · [设备页演示预览](device-demo.png) · [App 使用说明](../../flutter/icxl_rtemp_companion/README.md)
+[扫描页预览](scan.png) · [设备页演示预览](device-demo.png) · [App 使用说明](../../mobile/README.md)
