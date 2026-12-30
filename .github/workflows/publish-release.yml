@@ -1,0 +1,95 @@
+name: Publish verified release
+
+on:
+  workflow_call:
+    inputs:
+      product:
+        type: string
+        required: true
+      artifact-id:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'L-X-J/rider-core-temp' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      bundle: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/
+            /docs/release-notes/
+            /mobile/pubspec.yaml
+            /apps/rider_core_temp/include/rider_core_temp.h
+      - name: Check the artifact ID and run offline release tests
+        env:
+          ARTIFACT_ID: ${{ inputs.artifact-id }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          python3 -B scripts/test_release.py -v
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.artifact-id }}
+          path: verified
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Verify binary and version, then generate update.json
+        env:
+          PRODUCT: ${{ inputs.product }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          python3 -B scripts/release_bundle.py "$PRODUCT" "$GITHUB_SHA" verified bundle --before "$BEFORE_SHA"
+          (cd bundle && sha256sum -c SHA256SUMS)
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bundle-${{ inputs.product }}-${{ github.run_attempt }}
+          path: bundle/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: prepare
+    if: needs.prepare.result == 'success' && needs.prepare.outputs.bundle != ''
+    concurrency:
+      group: publish-rider-${{ inputs.product }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/
+            /mobile/pubspec.yaml
+            /apps/rider_core_temp/include/rider_core_temp.h
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.bundle }}
+          path: bundle
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Create tag, verify draft assets and publish
+        env:
+          PRODUCT: ${{ inputs.product }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/publish_release.py

@@ -1,0 +1,3 @@
+# Keep local delivery bundles out of new commits. Existing tracked snapshots remain.
+*
+!.gitignore

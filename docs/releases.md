@@ -1,0 +1,131 @@
+# App 与固件发版
+
+**推送或合并到 `master` 即可发版。** Android 和 v004 固件分别判断是否需要构建，各自在构建和发布校验通过后自动创建标签和正式 [GitHub Release](https://github.com/L-X-J/rider-core-temp/releases)，无需填写运行 ID、确认草稿或点击发布。手动补打只生成 Actions 产物。构建产物保留 14 天。
+
+## 自动构建条件
+
+每次推送或合并到 `master`，两条工作流先分别检查本次推送前后的完整差异。只有同一产品的构建输入和版本都发生变化，才运行该产品的打包任务。两端都满足时会分别构建与发布，一端失败不阻塞另一端。检查未通过时不会读取 Android 签名凭据。
+
+| 产品 | 版本字段 | 同一次推送中还要有的改动 |
+| --- | --- | --- |
+| Android | [pubspec.yaml](../mobile/pubspec.yaml) 的 `version: X.Y.Z+N`，版本名或构建号变化均可 | Flutter 代码、Android 原生代码或配置、资源、依赖或 Flutter SDK 配置 |
+| 固件 | [rider_core_temp.h](../apps/rider_core_temp/include/rider_core_temp.h) 的 `RIDER_CORE_TEMP_FIRMWARE_VERSION` | Rider、共用组件、BD19、SDK 的源码或板级配置，或者固件编译与打包输入 |
+
+- 同一次推送可以包含多个提交。例如先改代码，再提交版本号，最后一起推送即可。若先单独推送代码，再单独推送版本，两次都不会自动打包或发版。需要补打时，在对应工作流选择 **Run workflow → master → Run workflow**。
+- 单改版本号、说明、测试或另一个产品的代码不会触发对应的打包。版本文件中的其他配置变化也可以算作构建输入，例如在同一头文件更新板级参数和固件版本。
+- 如果只有变更检查成功而打包被跳过，工作流不会创建标签或 Release。具体判断见 [release-changes.py](../scripts/release-changes.py)。
+
+## 选择构建产物
+
+| 项目 | 固定入口 | 取用的 Artifact | 版本依据 |
+| --- | --- | --- | --- |
+| Android | [Android release APK](https://github.com/L-X-J/rider-core-temp/actions/workflows/android-release.yml) | `rider-core-temp-android-arm64-release` | [pubspec.yaml](../mobile/pubspec.yaml) 的版本名和 `+` 后的构建号 |
+| 固件 | [Firmware release](https://github.com/L-X-J/rider-core-temp/actions/workflows/firmware-release.yml) | `rider-core-temp-firmware-v004` | [RIDER_CORE_TEMP_FIRMWARE_VERSION](../apps/rider_core_temp/include/rider_core_temp.h) 和板型 `v004` |
+
+1. 发布流程直接使用本次运行的最终产物。需要手动核对时，从对应运行的 **Artifacts** 下载上表中的文件，记录运行链接和完整提交 SHA。
+2. **Android** 核对包名、递增的 `versionCode` 和[项目签名证书](android-signing.md)。只分发 `*-release.apk`，排除调试包和 `android-unsigned-*`。
+3. **固件** 核对[板型和分区](build.md#固件)。App 只读取原名的 `.ufw`，`.fw` 用于杰理工具，`.elf` 用于调试。保留其他文件和校验清单供维护者核查。离线打包与 App 文件校验均不能替代实机升级、重启和版本回读。
+4. 校验和需要从解压目录执行 `shasum -a 256 -c SHA256SUMS`（macOS）或 `sha256sum -c SHA256SUMS`（Linux）。保留本次实测的运行 ID、SHA 和附件摘要。
+
+## 正式发布操作
+
+1. 将构建输入与递增的版本放在同一次推送中。工作流不会等待人工确认，建议合入 `master` 前按[真机验收清单](#真机验收清单)检查对应产品。只修改发版工作流或文档不会补发历史版本。
+2. 如需指定面向用户的说明，可在 `docs/release-notes/<标签>.md` 写入 1 至 4000 个字符的 UTF-8 纯文本。CI 从该次构建提交读取，缺少文件时自动使用提交标题，并把 `@` 替换为全角字符以免触发通知。若标题为空则使用产品标签。Release 和 `update.json` 共用同一份说明。
+3. 推送后查看对应产品的 **Actions** 运行。Android 签名成功或固件打包成功后会调用[共用工作流](../.github/workflows/publish-release.yml)。它自动核对版本、创建标签、上传三个附件并核验草稿，通过后立即转为正式版。运行摘要会给出 Release 链接。
+4. 在 [Releases](https://github.com/L-X-J/rider-core-temp/releases) 复核标签指向的提交、说明和附件摘要。用兼容的旧版 App 检查，确认只出现该产品适用的版本。用户安装 APK 或执行设备 OTA 仍须在客户端确认。
+
+| 构建版本 | 自动生成的标签 | 可选的版本说明 |
+| --- | --- | --- |
+| Android `1.6.0+9` | `android-1.6.0-9` | [Android 更新说明](release-notes/android-1.6.0-9.md) |
+| v004 `0.6.0` | `firmware-v004-0.6.0` | [固件更新说明](release-notes/firmware-v004-0.6.0.md) |
+
+### 后续发布 Android
+
+在 `mobile/pubspec.yaml` 把 `version` 提升至例如 `1.6.1+10`。构建号必须严格高于已有正式版，即使版本名变化也不能复用。让 App 代码与版本变化在同一次推送进入 `master`。工作流使用 `android-release` 专用证书签名，验签和发布检查通过后自动发布 `android-1.6.1-10`。首次升级到支持在线检查的客户端，需要从官方发布页下载正式 APK 并按系统提示安装。旧调试签名需[先导出数据再迁移](android-signing.md)。
+
+### 后续发布固件
+
+在 `RIDER_CORE_TEMP_FIRMWARE_VERSION` 提升稳定 SemVer，例如 `0.6.1`，同步模块、调试和算法记录。先核对 v004 板级配置、日志分区、旧版兼容性、单备份恢复和实际 `2A26`。让固件输入与版本变化在同一次推送进入 `master`，工作流校验后自动发布 `firmware-v004-0.6.1`。旧设备须先[有线登记并迁移](build.md#首次登记-v004)，已登记且运行普通 `0.6.0` 的板可检测更高兼容版本。新增板型时需独立定义构建产物、标签前缀、只读识别值、最低版本及分区策略，客户端显式支持后才可升级。
+
+### 校验与故障处理
+
+- 两个产品通过[可复用工作流](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations)传递本次运行的最终 Artifact ID。下载时要求摘要匹配。跳过打包、构建或签名失败、PR、其他分支、Fork 和手动补打均不会发布。发布脚本复核仓库、事件、分支、调用工作流以及推送 SHA 对应的产品和版本。
+- Android 的 `versionCode` 和 v004 的稳定 SemVer 必须分别高于该产品在本次推送前的值和已有 Release 中的值。Android 只提高版本名仍可构建，但发布校验会失败。每个产品的写入任务串行执行。若新版本先发布，旧版本将被拒绝。
+- [打包脚本](../scripts/release_bundle.py) 从构建 SHA 读取版本，校验原产物 `SHA256SUMS`。Android 用 `aapt`、`apksigner`、`zipalign` 核对包、证书、版本、ABI、最低 SDK、调试标志和对齐。公开 APK 名中的 `+` 改为 `-`，签名字节保持原样。固件检查同一构建的 ELF 版本和板型标识、登记镜像标记、FW 和 UFW 摘要、UFW 长度与文件尾。只选普通镜像的 UFW。两个产品都不重新构建、不重新签名。
+- 准备作业只读仓库。仅[写入作业](../scripts/publish_release.py)使用 `contents: write`、短期工作流令牌和按 ID 锁定的中间包。发布流程不使用 Android 签名环境。写入前重新校验清单与附件，拒绝同名 Release、重复或倒退的构建号及同板型旧版本。仅创建指向构建 SHA 的新标签，不移动已有标签。上传后检查草稿说明、附件名和 GitHub 返回的摘要，再复核标签并公开。流程不设置仓库级 latest。参见 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases) 与 [Release 附件 API](https://docs.github.com/en/rest/releases/assets)。
+- 校验失败先看步骤日志。若已创建标签或草稿，保留现场并人工核对引用、附件和可见状态。发布请求超时时也先检查线上实际结果。不要直接重跑覆盖、移动或删除原标签。已发布版本需要修正时递增对应产品的版本，重新验收。
+
+## update.json 完整示例
+
+`schema` 为整数。每版公开一个负载、`update.json` 和 `SHA256SUMS`，最后一个文件包含负载与清单原始字节的 SHA-256。`asset.size` 为字节数。`commit` 为 40 位构建提交 SHA。版本、产品、文件名和摘要必须与 Release 一致。清单不接受自定义下载地址。客户端忽略未知格式版本。可为版本 1 增加可选字段，改变必需字段语义时提升 `schema`。
+
+Android 示例来自已有的项目签名构建 `1.5.2+8`，用于说明格式。正式发布时由 CI 读取本次构建的实际值。
+
+```json
+{
+  "schema": 1,
+  "product": "android",
+  "platform": "android",
+  "version": "1.5.2",
+  "versionCode": 8,
+  "packageName": "com.icxl.icxl_rtemp_companion",
+  "abi": "arm64-v8a",
+  "minSdk": 29,
+  "certificateSha256": "4c314a4fc876b0e8a92789d26a029e43c7d68e2f36e91e28cd08098bdce14302",
+  "commit": "b45dcd6ab79d57aad6e0b2ce880e50d4acb77b5c",
+  "notes": "改善设备页的电池和充电状态显示。",
+  "asset": {
+    "name": "rider-core-temp-android-1.5.2-8-arm64-release.apk",
+    "size": 18145236,
+    "sha256": "a1e7801edb4baada58083d8c3c695b07d116e9cc1e30d5c02447d1dc8e6527c2"
+  }
+}
+```
+
+固件示例使用本地 `0.6.0` 离线包。连续 40 个 `f` 只用于模拟尚未提交的源码。`minimumVersion` 描述分区下限，设备还必须报告可验证的板型和分区。历史 `0.5.0`、`0.5.1` 缺少该特征，单凭版本达标无法在线升级。
+
+```json
+{
+  "schema": 1,
+  "product": "firmware",
+  "board": "v004",
+  "version": "0.6.0",
+  "minimumVersion": "0.5.0",
+  "partition": "rlog64-v1",
+  "method": "jl-rcsp-single-bank",
+  "commit": "ffffffffffffffffffffffffffffffffffffffff",
+  "notes": "增加只读板型和日志分区核验。",
+  "asset": {
+    "name": "rider-core-temp-v004-0.6.0.ufw",
+    "size": 407744,
+    "sha256": "7d4d60d5a0a830eb16a29d2e0f7180319c2e84cfd2a26810edfc292478a83459"
+  }
+}
+```
+
+## 客户端选版和信任边界
+
+- [更新模块](../mobile/lib/updates/) 匿名读取[本仓库 Releases 列表](https://docs.github.com/en/rest/releases/releases#list-releases)，每页 100 条，按页码最多 50 页。列表未读完就中止选版。自动检查共用 6 小时缓存，手动检查用 ETag 重新验证，`304` 沿用缓存。网络请求和空闲读取超时 15 秒，`403`、`429` 参考 `Retry-After` 或重置时间暂停请求。网络故障不会阻塞 BLE、CSV 或本地选包。
+- 忽略草稿、预发布、历史无关标签、无效清单和不匹配附件。Android 只选包名、架构、正式证书、系统版本匹配的稳定包，按实际安装的 `versionCode` 决定是否可更新。固件按严格 SemVer 比较，`0.10.0` 高于 `0.9.9`。拒绝同版、降级、低于最低版、跨分区和未知板型。设备的版本和板型由当前连接读取，离线包也受[兼容规则](../mobile/lib/ota/compatibility.dart)约束。
+- 只从 `https://github.com/L-X-J/rider-core-temp/releases/download/<tag>/<name>` 下载。逐跳检查 HTTPS、域名、端口和用户信息，最多 4 次跳转，仅允许 `release-assets.githubusercontent.com`、`objects.githubusercontent.com` 和 `github-releases.githubusercontent.com`。App 不携带 GitHub 令牌，不保存签名跳转链接。API 提供附件摘要时也会比对。APK 最大 150 MiB，UFW 为 192 字节至 2 MiB，清单上限 32 KiB。
+- SHA-256 能发现下载损坏、截断或与清单不符。若发布权限被滥用，攻击者能同时替换文件和清单。Android 还要求项目签名与已安装证书一致。UFW 尾标、板型登记和 SDK 握手都不能独立证明发布者身份。当前固件信任 GitHub 仓库、审查过的工作流和有权向 `master` 合入代码的人员。应保护 `master`、发布标签和写权限，严格审查工作流改动。
+- **固件清单签名评估**　建议后续使用独立保管的 Ed25519 发布密钥，对最终 `update.json` 原始 UTF-8 字节签名，附加 `update.json.sig`。App 内置可信公钥及密钥 ID，先验证签名，再使用已签的产品、板型、分区、版本、提交与负载摘要。需预置下一把公钥，制定吊销与最低接受版本策略，启用新格式后拒绝缺签和降回无签格式。设备直接阻止非授权固件还需引导程序支持。这一版未实施独立签名，也未增加签名 Secrets。
+
+## 本地验证
+
+在仓库根目录执行 `python3 -B scripts/test_release.py -v`。测试替换全部 GitHub 写入，覆盖自动触发来源、更新说明、首次发版递增、重复版本、错误板型、登记镜像、上传摘要不匹配、标签移动和成功路径。`actionlint .github/workflows/*.yml` 检查工作流语法。使用 `./scripts/build-android.sh --offline` 和[固件离线打包](build.md#固件)验证实际构建。已有正式产物可解压后按以下形式在本机生成待检查的三个文件。请指定存在的构建 SHA、原始解压目录和未使用的输出目录。
+
+```sh
+python3 -B scripts/release_bundle.py android "$BUILD_SHA" "$INPUT" "$OUTPUT"
+(cd "$OUTPUT" && shasum -a 256 -c SHA256SUMS)
+```
+
+固件改用 `firmware` 并填写对应的构建 SHA。追加 `--before "$BEFORE_SHA"` 可复现 CI 对推送前后版本的递增检查。此命令只在本地打包。上述示例均不表示已公开 Release 或已通过真机验收。
+
+## 真机验收清单
+
+- [ ] 在 Android 10 和较新的 ARM64 手机上，从同签名低版本验证授权拒绝、取消、重试、系统确认、进程重启和版本回读。检查数据保留，旧调试签名只提示导出迁移。验证稍后提醒和忽略只作用于目标版本。
+- [ ] 在 Android 与 iOS 各验证已登记 v004、未登记、旧板、异常分区和旧固件。核对实物、串口版本、`2A26`、`2131`，验证断电重启与普通镜像更新后仍能正确识别。旧版跨 `0.5.0` 边界必须提示有线迁移。
+- [ ] 验证低于 20%、读不到电量、供电异常、导出中、设备更换和下载校验失败时禁止升级。断网仍可连接、采集、查历史、导出两种 CSV、选择和系统打开兼容的本地 UFW。
+- [ ] 在可有线恢复的测试板上核对单备份警告、确认前无 `AE02` 订阅、确认后停止采集、认证、传输、重启与重连。关注曾发生的 `0xE1` 超时和 RCSP 栈空间。相同设备回读目标版本才显示成功。断连、中断或回读不符不能误报，按同板型恢复预案处理。
+- [ ] 自动发布后复核真实附件链接、跳转、摘要及两个产品独立选版。记录实际运行 ID、SHA、系统和板型，报告中隐去设备标识。
