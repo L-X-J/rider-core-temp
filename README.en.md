@@ -39,7 +39,7 @@ Check for OCBT updates on the Android scan screen. On Android and iOS, open the 
 
 **Upgrading from 1.6.0**  Version 1.6.0 only recognizes the previous repository address. Once the first renamed OCBT build is released, install it manually from the new repository to restore in-app updates on Android.
 
-Use OCBT 1.6.4 or later for files named `OCBT-T1-0.6.2.ufw`. Devices already running 0.6.2 need no reflash. During development, all OCBT builds from 1.6.3 allow firmware updates without board registration. Crossing the 0.5.0 log layout boundary still requires [wired migration](docs/build.md#首次登记-v004). Export your data first and keep a compatible wired recovery image on hand.
+Use OCBT 1.6.4 or later for files named `OCBT-T1-0.6.2.ufw`. Starting with firmware 0.6.3, connect a USB-C data cable to your computer and press and release the power button five times within 10 seconds to enter [USB download mode](apps/rider_core_temp/README.md#usb-线刷). During development, all OCBT builds from 1.6.3 allow firmware updates without board registration. Crossing the 0.5.0 log layout boundary still requires [wired migration](docs/build.md#首次登记-v004). Export your data first and keep a compatible wired recovery image on hand.
 
 ## Download or build
 

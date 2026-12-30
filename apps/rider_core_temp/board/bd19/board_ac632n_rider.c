@@ -109,6 +109,24 @@ enum rider_charge_state rider_board_charge_state(void)
     return rider_charge_state;
 }
 
+uint8_t rider_board_usb_power_valid(void)
+{
+    return get_lvcmp_det();
+}
+
+/* SDK RAM stub in apps/common/device/usb/device/msd_upgrade.c. */
+extern void go_mask_usb_updata(void);
+
+void rider_board_enter_usb_download(void)
+{
+    /* The cable can be removed while BLE and the log are shutting down. */
+    if (!rider_board_usb_power_valid()) {
+        cpu_reset();
+        return;
+    }
+    go_mask_usb_updata();
+}
+
 /* BD19 charge_config() falls back on missing trim and clamps a negative
  * register selection to zero. Neither case realizes the calibrated offset. */
 static u8 rider_charge_trim_allows_start(void)

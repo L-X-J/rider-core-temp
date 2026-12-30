@@ -12,7 +12,9 @@
 #include "rider_power_key.h"
 #if RCSP_BTMATE_EN
 #include "rcsp_bluetooth.h"
+#include "rcsp_user_update.h"
 #include "JL_rcsp_api.h"
+#include "btstack/le/le_user.h"
 #endif
 
 #define LOG_TAG_CONST       RIDER_GATT
@@ -61,7 +63,33 @@ static u8 rider_tx_tick;
 static u8 rider_gatt_ready;
 static int16_t rider_last_adv_core_centi;
 #if RCSP_BTMATE_EN
-static u16 rider_rcsp_owner;
+static volatile u16 rider_rcsp_owner;
+#endif
+
+#if TCFG_CHARGE_ENABLE
+extern u8 get_ota_status(void);
+
+uint8_t rider_core_temp_claim_usb_download(void)
+{
+#if RCSP_BTMATE_EN
+    /* The loader can be waiting for the BLE disconnect before rebooting. */
+    if (get_jl_update_flag()) {
+        return 0;
+    }
+#endif
+    local_irq_disable();
+    u8 available = !get_ota_status();
+#if RCSP_BTMATE_EN
+    /* Reserve the same slot as AE02, so no new peer can start an update
+     * between the key gesture on app_core and BLE teardown. */
+    available = available && !rider_rcsp_owner;
+    if (available) {
+        rider_rcsp_owner = HCI_CON_HANDLE_INVALID;
+    }
+#endif
+    local_irq_enable();
+    return available;
+}
 #endif
 
 /* Jieli registers an ATT write callback returning positive, on-wire ATT error

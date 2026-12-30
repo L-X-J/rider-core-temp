@@ -204,6 +204,12 @@ c_SRC_FILES := \
 	../../../../cpu/bd19/spi.c \
 	../../../../cpu/bd19/uart_dev.c
 
+ifneq ($(RIDER_PROFILE),legacy)
+# Only use the SDK's RAM entry into the ROM downloader. No runtime USB stack.
+c_SRC_FILES += \
+	../../../../apps/common/device/usb/device/msd_upgrade.c
+endif
+
 S_SRC_FILES :=
 s_SRC_FILES :=
 cpp_SRC_FILES :=

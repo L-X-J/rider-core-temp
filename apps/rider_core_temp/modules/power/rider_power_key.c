@@ -30,7 +30,7 @@ enum rider_power_key_state {
 
 static u16 rider_power_key_timer_id;
 static enum rider_power_key_state rider_power_key_state = RIDER_POWER_KEY_STOPPED;
-static rider_power_key_prepare_poweroff_cb_t rider_power_key_prepare_poweroff;
+static rider_power_key_action_t rider_power_key_prepare_poweroff;
 static u32 rider_power_key_power_on_started_ms;
 static u32 rider_power_key_press_started_ms;
 static u32 rider_power_key_power_off_started_ms;
@@ -42,6 +42,75 @@ static u8 rider_power_key_ignore_until_release;
 static u8 rider_power_key_poweroff_requested;
 static u8 log_press;
 static volatile u32 short_count;
+
+#if TCFG_CHARGE_ENABLE
+#define RIDER_USB_CLICK_WINDOW_MS           10000u
+#define RIDER_USB_CLICK_COUNT               5
+
+/* Charge events and the 5 ms sys_timer both run on app_core. Only a
+ * confirmed unplug may rearm a used, expired or interrupted window. */
+static struct {
+    enum {
+        RIDER_USB_UNPLUGGED,
+        RIDER_USB_WAIT_RELEASE,
+        RIDER_USB_READY,
+        RIDER_USB_PRESSED,
+        RIDER_USB_LOCKED,
+    } state;
+    u32 inserted_ms;
+    u32 pressed_ms;
+    u8 clicks;
+    rider_power_key_action_t request;
+} usb_key;
+
+void rider_power_key_charge_changed(void)
+{
+    enum rider_charge_state charge = rider_board_charge_state();
+
+    if (charge == RIDER_CHARGE_UNPLUGGED) {
+        usb_key.state = RIDER_USB_UNPLUGGED;
+    } else if (charge == RIDER_CHARGE_INPUT_FAULT || charge == RIDER_CHARGE_UNAVAILABLE) {
+        usb_key.state = RIDER_USB_LOCKED;
+    } else if (usb_key.state == RIDER_USB_UNPLUGGED && usb_key.request) {
+        /* FULL or a blocked charger can still have a valid USB input. */
+        usb_key.inserted_ms = sys_timer_get_ms();
+        usb_key.clicks = 0;
+        usb_key.state = (rider_power_key_stable || rider_power_key_raw ||
+                         rider_board_power_key_pressed()) ? RIDER_USB_WAIT_RELEASE : RIDER_USB_READY;
+        log_info("USB key window open\n");
+    }
+}
+
+static void rider_usb_key_tick(u32 now_ms)
+{
+    if (usb_key.state == RIDER_USB_UNPLUGGED || usb_key.state == RIDER_USB_LOCKED) {
+        return;
+    }
+    if (now_ms - usb_key.inserted_ms > RIDER_USB_CLICK_WINDOW_MS ||
+        !rider_board_usb_power_valid()) {
+        usb_key.state = RIDER_USB_LOCKED;
+        return;
+    }
+    if (usb_key.state == RIDER_USB_WAIT_RELEASE) {
+        if (!rider_power_key_stable && !rider_power_key_raw) {
+            usb_key.state = RIDER_USB_READY;
+        }
+    } else if (usb_key.state == RIDER_USB_READY) {
+        if (rider_power_key_stable) {
+            usb_key.pressed_ms = now_ms;
+            usb_key.state = RIDER_USB_PRESSED;
+        }
+    } else if (now_ms - usb_key.pressed_ms >= RIDER_POWER_KEY_LONG_MS) {
+        usb_key.state = RIDER_USB_LOCKED;
+    } else if (!rider_power_key_stable) {
+        usb_key.state = RIDER_USB_READY;
+        if (++usb_key.clicks == RIDER_USB_CLICK_COUNT) {
+            usb_key.state = RIDER_USB_LOCKED;
+            usb_key.request();
+        }
+    }
+}
+#endif
 
 uint8_t rider_power_key_take_press(void)
 {
@@ -130,6 +199,15 @@ static void rider_power_key_timer(void *priv)
     rider_power_key_update_input();
     now_ms = sys_timer_get_ms();
 
+#if TCFG_CHARGE_ENABLE
+    /* Count even during the startup LED prompt, independently of history
+     * confirmation and the original long-press shutdown state machine. */
+    if (rider_power_key_state == RIDER_POWER_KEY_POWER_ON ||
+        rider_power_key_state == RIDER_POWER_KEY_IDLE) {
+        rider_usb_key_tick(now_ms);
+    }
+#endif
+
     if (rider_power_key_state == RIDER_POWER_KEY_POWER_ON) {
         rider_board_diag_power_led_claim(1);
         if (now_ms - rider_power_key_power_on_started_ms >=
@@ -189,7 +267,8 @@ static void rider_power_key_timer(void *priv)
 }
 
 /** Reset state before the board enters the application startup sequence. */
-void rider_power_key_init(void)
+void rider_power_key_init(rider_power_key_action_t prepare_poweroff,
+                          rider_power_key_action_t request_usb_download)
 {
     if (rider_power_key_timer_id) {
         sys_timer_del(rider_power_key_timer_id);
@@ -206,13 +285,13 @@ void rider_power_key_init(void)
     rider_power_key_ignore_until_release = 0;
     rider_power_key_poweroff_requested = 0;
     log_press = 0;
-}
-
-/** Store the product callback used immediately before a soft power-off request. */
-void rider_power_key_register_poweroff_prepare(
-    rider_power_key_prepare_poweroff_cb_t callback)
-{
-    rider_power_key_prepare_poweroff = callback;
+    rider_power_key_prepare_poweroff = prepare_poweroff;
+#if TCFG_CHARGE_ENABLE
+    usb_key.state = RIDER_USB_UNPLUGGED;
+    usb_key.request = request_usb_download;
+#else
+    (void)request_usb_download;
+#endif
 }
 
 /** 确认 KEY1 唤醒：需持续两秒低电平。 */

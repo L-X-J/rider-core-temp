@@ -95,6 +95,19 @@ static void rider_app_stop(void)
     rider_btstack_started = 0;
 }
 
+#if TCFG_CHARGE_ENABLE && RIDER_POWER_KEY_ENABLE
+static void rider_app_usb_download(void)
+{
+    if (!rider_board_usb_power_valid() || !rider_core_temp_claim_usb_download()) {
+        log_info("USB download skipped: input lost or OTA busy\n");
+        return;
+    }
+    log_info("USB download requested by KEY1\n");
+    rider_app_stop();
+    rider_board_enter_usb_download();
+}
+#endif
+
 /** Handle application state transitions without introducing product logic. */
 static int rider_state_machine(struct application *app, enum app_state state,
                                struct intent *it)
@@ -127,6 +140,9 @@ static int rider_event_handler(struct application *app, struct sys_event *event)
 #if TCFG_CHARGE_ENABLE
     if (event->type == SYS_DEVICE_EVENT && (u32)event->arg == DEVICE_EVENT_FROM_CHARGE) {
         rider_board_charge_event(event->u.dev.event);
+#if RIDER_POWER_KEY_ENABLE
+        rider_power_key_charge_changed();
+#endif
         return TRUE;
     }
 #endif
@@ -162,8 +178,11 @@ void app_main(void)
 
     app_var_init();
 #if RIDER_POWER_KEY_ENABLE
-    rider_power_key_init();
-    rider_power_key_register_poweroff_prepare(rider_app_stop);
+#if TCFG_CHARGE_ENABLE
+    rider_power_key_init(rider_app_stop, rider_app_usb_download);
+#else
+    rider_power_key_init(rider_app_stop, NULL);
+#endif
 #endif
     rider_board_diag_init();
 #if RIDER_POWER_KEY_ENABLE

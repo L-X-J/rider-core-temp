@@ -56,7 +56,7 @@ AC632N 开发板的 J12 是独立的 LED/按键接口，默认跳线映射由 `a
 
 Rider 的两条 Peripheral 链路共享静态 GATT profile，各自管理订阅、发送与控制点应答。`modules/temp/rider_heart_rate.c` 管理心率来源、接收时间和所属连接，Core V2 估算器在皮温采样时读取新鲜心率，按有效分钟更新。任何公开核心估值均须通过可信佩戴、有效心率和模型就绪检查。
 
-Rider CoreTemp 的电源手势由 `apps/rider_core_temp/modules/power/rider_power_key.c` 管理。穿戴板使用 PA1 低有效电源键和 `wk_param.port[1]` 下降沿唤醒，电源提示优先使用 PA7 红灯。片内充电板由板级驱动统一处理充电事件，诊断和 GATT 通过 `rider_board_charge_state()` 读取同一状态。插线时 PA7、PA8 显示充电状态，电源提示期间 PA8 熄灭。未插线时 PA7 显示 BLE 状态，PA8 独立显示温度。旧 DevKit 的 PB3/PB5 映射仅用于旧板。板级引脚以 `board_ac632n_rider_cfg.h` 为准，PB7 的 M601 1-Wire 和 PA0 的 UART0 TX 保持独占。
+Rider CoreTemp 的电源手势由 `apps/rider_core_temp/modules/power/rider_power_key.c` 管理。穿戴板使用 PA1 低有效电源键和 `wk_param.port[1]` 下降沿唤醒，电源提示优先使用 PA7 红灯。片内充电板由板级驱动统一处理充电事件，诊断、按键和 GATT 通过 `rider_board_charge_state()` 读取同一状态。插线后 10 秒内短按五次可请求 USB 烧录。应用确认与 BLE OTA 互斥并停止运行后，由板级适配调用杰理 ROM 下载入口。插线时 PA7、PA8 显示充电状态，电源提示期间 PA8 熄灭。未插线时 PA7 显示 BLE 状态，PA8 独立显示温度。旧 DevKit 的 PB3/PB5 映射仅用于旧板。板级引脚以 `board_ac632n_rider_cfg.h` 为准，PB7 的 M601 1-Wire 和 PA0 的 UART0 TX 保持独占。
 
 Rider 循环日志由 `modules/log` 管理采样、位编码和扇区恢复，`board/bd19/rider_log_flash.c` 负责 SDK 分区校验和 Flash IO。只记录与 BLE 相同发布条件下的核心估值。`modules/bt/rider_history.c` 负责按键确认、快照和分页。Flutter 的 `ble/history_reader.dart` 校验和还原数据，`export/csv_exporter.dart` 负责文件和分享，实时曲线与设备历史分别导出。
 

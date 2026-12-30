@@ -297,6 +297,10 @@ void rider_core_temp_stop_scheduler(void);
 void rider_core_temp_gatt_before_init(void);
 void rider_core_temp_gatt_init(void);
 void rider_core_temp_gatt_exit(void);
+#if defined(TCFG_CHARGE_ENABLE) && TCFG_CHARGE_ENABLE
+/** Reserve the reset for USB unless a BLE update already owns the device. */
+uint8_t rider_core_temp_claim_usb_download(void);
+#endif
 void rider_core_temp_ble_tick(void);
 enum rider_ble_state rider_core_temp_ble_state(void);
 
@@ -312,7 +316,7 @@ int bt_comm_ble_hci_event_handler(struct bt_event *bt);
 #define RIDER_CORE_TEMP_NAME "OCBT-T1"
 #define RIDER_CORE_TEMP_MANUFACTURER "ICXL"
 #define RIDER_CORE_TEMP_MODEL RIDER_CORE_TEMP_NAME
-#define RIDER_CORE_TEMP_FIRMWARE_VERSION "0.6.2"
+#define RIDER_CORE_TEMP_FIRMWARE_VERSION "0.6.3"
 
 /* Set only for an inspected board with a matching factory VM record. */
 uint8_t rider_v004_registered(void);
