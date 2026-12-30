@@ -19,7 +19,7 @@ Subcommands:
 Environment overrides:
   JIELI_ORB_VM          OrbStack 虚拟机名称（默认: jieli）
   JIELI_CHIP            芯片目录代号（默认: bd19）
-  BD19_APP_DIR          指定板级 Makefile 相对路径（例如: apps/spp_and_le/board/bd19）
+  BD19_APP_DIR          指定板级 Makefile 相对路径（例如: apps/rider_core_temp/board/bd19）
   SDK_ROOT              显式指定 SDK 根目录
 USAGE_EOF
 }
@@ -111,8 +111,6 @@ if [[ -n "${BD19_APP_DIR:-}" ]]; then
   BOARD_REL="$BD19_APP_DIR"
 elif [[ -f "$SDK_DIR/apps/rider_core_temp/board/$CHIP_NAME/Makefile" ]]; then
   BOARD_REL="apps/rider_core_temp/board/$CHIP_NAME"
-elif [[ -f "$SDK_DIR/apps/spp_and_le/board/$CHIP_NAME/Makefile" ]]; then
-  BOARD_REL="apps/spp_and_le/board/$CHIP_NAME"
 else
   first_mk="$(find "$SDK_DIR/apps" -maxdepth 4 -path "*/board/$CHIP_NAME/Makefile" | sort | head -n 1 || true)"
   if [[ -z "$first_mk" ]]; then
