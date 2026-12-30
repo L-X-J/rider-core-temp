@@ -28,7 +28,7 @@ void rider_board_charge_event(uint8_t event);
 enum rider_charge_state rider_board_charge_state(void);
 /** Recheck LDOIN directly, including before the filtered unplug event arrives. */
 uint8_t rider_board_usb_power_valid(void);
-/** Called after application shutdown. Resets normally if USB power was lost. */
+/** Arm the ROM unplug reset after shutdown. Reboot normally if handoff fails. */
 void rider_board_enter_usb_download(void);
 #endif
 

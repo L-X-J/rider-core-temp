@@ -117,10 +117,21 @@ uint8_t rider_board_usb_power_valid(void)
 /* SDK RAM stub in apps/common/device/usb/device/msd_upgrade.c. */
 extern void go_mask_usb_updata(void);
 
+#define RIDER_USB_UNPLUG_RESET_SECONDS 2
+
 void rider_board_enter_usb_download(void)
 {
-    /* The cable can be removed while BLE and the log are shutting down. */
-    if (!rider_board_usb_power_valid()) {
+    /* ROM owns the CPU after handoff. Arm the independent P33 reset on
+     * sustained LDOIN loss, with no time limit while USB remains powered. */
+    gpio_longpress_pin1_reset_config(IO_LDOIN_DET, 0, RIDER_USB_UNPLUG_RESET_SECONDS);
+
+    /* BD19 charge_check_and_set_pinr(): bit 0 enables PINR1, bits 3/2
+     * select the input and polarity. Require LDOIN low and a live cable
+     * so an unplug during shutdown cannot strand us in the downloader. */
+    u8 pinr = P33_CON_GET(P3_PINR1_CON);
+    if ((pinr & (BIT(3) | BIT(2) | BIT(0))) != BIT(0) ||
+        !get_ldo5v_online_hw() || !rider_board_usb_power_valid()) {
+        gpio_longpress_pin1_reset_config(IO_LDOIN_DET, 0, 0);
         cpu_reset();
         return;
     }
@@ -409,6 +420,8 @@ void board_power_init(void)
 void board_init(void)
 {
 #if RIDER_BOARD_V004
+    /* The unplug reset is only for ROM download, never battery operation. */
+    gpio_longpress_pin1_reset_config(IO_LDOIN_DET, 0, 0);
     CHARGE_EN(0);
 #endif
     board_power_init();
