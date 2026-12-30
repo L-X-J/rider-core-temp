@@ -9,15 +9,11 @@
 #if CONFIG_APP_RIDER_CORE_TEMP
 
 static u16 rider_sample_timer_id;
-static uint32_t rider_consumed_sequence;
 static u8 rider_sensor_powered;
 
-/** Complete the previous conversion, queue the next one, then publish BLE. */
+/** Each asynchronous completion already published its result, including failures. */
 static void rider_core_temp_scheduler(void *priv)
 {
-    rider_temperature_sample_t sample;
-    uint32_t sequence;
-
     (void)priv;
 #if RIDER_BOARD_V004
     /* Rider does not run the SDK demo battery task. This also restores
@@ -25,12 +21,7 @@ static void rider_core_temp_scheduler(void *priv)
     adc_check_vbat_lowpower();
 #endif
     rider_temp_start_conversion();
-    sequence = rider_temp_sequence();
-    if (sequence != rider_consumed_sequence && rider_temp_copy_latest(&sample)) {
-        rider_estimator_consume(&sample);
-        rider_consumed_sequence = sequence;
-    }
-    rider_estimator_tick(sequence);
+    rider_estimator_tick(rider_temp_sequence());
     rider_log_tick();
     rider_core_temp_ble_tick();
 }
@@ -44,9 +35,8 @@ void rider_core_temp_start_scheduler(void)
 
     /* 滤波/核心预热只在上电初始化一次，BLE 重连不得清掉可信皮温。 */
     if (!rider_sensor_powered) {
-        rider_temp_init();
         rider_estimator_init();
-        rider_consumed_sequence = rider_temp_sequence();
+        rider_temp_init(rider_estimator_consume);
         rider_sensor_powered = 1;
     }
     rider_log_start();

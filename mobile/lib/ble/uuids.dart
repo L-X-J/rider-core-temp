@@ -1,19 +1,24 @@
-/// BLE UUID map for JL AC632N ICXL-RTemp companion protocol.
+/// BLE UUID map for the OCBT companion protocol.
 /// Always match by UUID — never by characteristic handle ordinals.
 library;
 
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:icxl_rtemp_companion/app_info.dart';
 
-/// Advertised device name used for scan filtering.
-const String kDeviceAdvertisedName = 'ICXL-RTemp';
+/// Case-sensitive prefix of the local name in the current advertisement.
+const kDeviceNamePrefix = 'OCBT-';
+
+bool matchesDeviceName(String name) =>
+    name.startsWith(kDeviceNamePrefix) || name == legacyDeviceName;
 
 /// Primary temperature notify characteristic (41-byte debug snapshot).
 final Guid kNotifyCharacteristicUuid = Guid(
   '00002111-5B1E-4347-B07C-97B514DAE121',
 );
 
-/// Device Information Service / Firmware Revision String (UTF-8).
+/// Device Information Service / Model Number and Firmware Revision (UTF-8).
 final Guid kDeviceInformationServiceUuid = Guid('180a');
+final Guid kDeviceModelUuid = Guid('2a24');
 final Guid kFirmwareRevisionUuid = Guid('2a26');
 
 /// Optional, read-only factory registration and checked layout.

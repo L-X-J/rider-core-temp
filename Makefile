@@ -1,4 +1,4 @@
-# Rider CoreTemp · AC632N (bd19)
+# OpenCoreBodyTemp · AC632N (bd19)
 # The board Makefile owns compiler flags, linking and SDK post-build steps.
 # Linux q32s tools live in /opt/jieli. Allow enough descriptors for the linker
 # (ulimit -n 8192). The vendor post-build step may access a connected programmer.

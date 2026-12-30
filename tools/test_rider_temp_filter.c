@@ -277,9 +277,86 @@ static void test_gap_crc_and_duplicate_force_requalification(void)
     assert(output.state == RIDER_TEMP_STATE_STALE);
 }
 
+/** A small step can cross the slope gate without ever confirming detachment. */
+static void test_shallow_step_requalifies(void)
+{
+    rider_temperature_filter_output_t out;
+    unsigned first = 0, restored = 0;
+    rider_temp_filter_init();
+    for (unsigned i = 1; i <= 960; ++i) {
+        out = feed(i, i <= 60 ? 3370 : 3355, 1, RIDER_TEMP_STATUS_OK);
+        if (i == 60) {
+            assert(out.skin_trusted);
+        }
+        if (!first && out.state == RIDER_TEMP_STATE_DETACH_SUSPECTED) {
+            first = i;
+        }
+        if (first && !restored && out.skin_trusted) {
+            restored = i;
+        }
+        if (first && !restored) {
+            assert(!out.core_input_valid);
+        }
+    }
+    printf("step @61, suspect=%u restored=%u final=%d trusted=%d\n",
+           first, restored, out.filtered_temperature_centi, out.skin_trusted);
+    fflush(stdout);
+    assert(first && restored >= first + 30 && restored <= first + 60);
+    assert(out.skin_trusted && out.filtered_temperature_centi == 3355);
+}
+
+/* A sustained return above the original level may have no flat window. */
+static void test_shallow_dip_and_continuous_rebound(void)
+{
+    unsigned i = 0;
+    rider_temperature_filter_output_t out;
+    rider_temp_filter_init();
+    for (; i < 60; ++i) feed(i, 3370, 1, RIDER_TEMP_STATUS_OK);
+    for (; i < 68; ++i) out = feed(i, 3355, 1, RIDER_TEMP_STATUS_OK);
+    assert(out.state == RIDER_TEMP_STATE_DETACH_SUSPECTED);
+    for (unsigned n = 0; n < 65; ++n) {
+        out = feed(i++, 3355 + n, 1, RIDER_TEMP_STATUS_OK);
+        if (n < 30) assert(!out.skin_trusted);
+    }
+    assert(out.skin_trusted && out.core_input_valid);
+}
+
+/* A real 0.55 C drop may still be within the old 0.75 C reattach margin.
+ * A stable low plateau or sensor interruption is not evidence of rewarming. */
+static void test_detach_requires_rewarming_after_transport_loss(void)
+{
+    rider_temperature_filter_output_t out;
+    unsigned i = 0;
+    rider_temp_filter_init();
+    for (; i < 60; ++i) feed(i, 3600, 1, RIDER_TEMP_STATUS_OK);
+    for (; i < 100; ++i) out = feed(i, 3545, 1, RIDER_TEMP_STATUS_OK);
+    assert(!out.valid && !out.skin_trusted);
+    out = feed(i++, 3600, 0, RIDER_TEMP_STATUS_CRC_ERROR);
+    assert(!out.valid && out.status == RIDER_TEMP_STATUS_CRC_ERROR);
+    out = feed(i++, 3600, 0, RIDER_TEMP_STATUS_NO_DEVICE);
+    assert(!out.valid && out.state == RIDER_TEMP_STATE_NO_DEVICE);
+    rider_temp_filter_interrupt();
+    for (; i < 220; ++i) {
+        out = feed(i, 3545, 1, RIDER_TEMP_STATUS_OK);
+        assert(!out.valid && !out.skin_trusted && !out.core_input_valid);
+    }
+    for (unsigned n = 1; n <= 35; ++n) {
+        out = feed(i++, 3600, 1, RIDER_TEMP_STATUS_OK);
+        assert(out.skin_trusted == (n == 35));
+    }
+    /* A second drop during reconfirmation still counts against the peak. */
+    for (unsigned n = 0; n < 24; ++n) out = feed(i++, 3585, 1, RIDER_TEMP_STATUS_OK);
+    assert(!out.skin_trusted && out.state == RIDER_TEMP_STATE_CONTACT_SETTLING);
+    for (unsigned n = 0; n < 50; ++n) out = feed(i++, 3545, 1, RIDER_TEMP_STATUS_OK);
+    assert(!out.valid && !out.skin_trusted);
+}
+
 /** Run the production filter contract checks. */
 int main(void)
 {
+    test_shallow_step_requalifies();
+    test_shallow_dip_and_continuous_rebound();
+    test_detach_requires_rewarming_after_transport_loss();
     test_not_worn_sample_is_dropped();
     test_median_rejects_an_in_window_spike();
     test_five_typical_samples_do_not_shortcut_skin_trust();

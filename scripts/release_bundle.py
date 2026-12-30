@@ -9,6 +9,9 @@ import shutil
 import subprocess
 
 PACKAGE = "com.icxl.icxl_rtemp_companion"
+FIRMWARE_MODEL = "OCBT-T1"
+FIRMWARE_TAG_PREFIX = f"firmware-{FIRMWARE_MODEL}-"
+MANIFEST_SCHEMA = {"android": 1, "firmware": 2}
 CERT = "4c314a4fc876b0e8a92789d26a029e43c7d68e2f36e91e28cd08098bdce14302"
 TARGETS = {
     "android": "mobile/pubspec.yaml",
@@ -49,7 +52,7 @@ def release_tag(product, version):
     check(product in TARGETS and len(version) <= 100 and
           re.fullmatch(STABLE + (r"\+[1-9][0-9]*" if product == "android" else ""), version),
           "Invalid stable version or product")
-    return "android-" + version.replace("+", "-") if product == "android" else "firmware-v004-" + version
+    return "android-" + version.replace("+", "-") if product == "android" else FIRMWARE_TAG_PREFIX + version
 
 
 def release_notes(commit, tag):
@@ -58,7 +61,7 @@ def release_notes(commit, tag):
         return subprocess.check_output(["git", "show", f"{commit}:{path}"], text=True).strip()
     # Keep a merge title as data. Do not interpolate it in shell commands or ping GitHub users.
     title = subprocess.check_output(["git", "show", "-s", "--format=%s", commit], text=True).strip()
-    return title.replace("@", "＠")[:4000] or f"Rider CoreTemp {tag}"
+    return title.replace("@", "＠")[:4000] or f"OpenCoreBodyTemp {tag}"
 
 
 def check_increase(previous_tag, tag):
@@ -101,12 +104,13 @@ def android_metadata(apk, version):
 def firmware_metadata(folder, base, version):
     check(tuple(map(int, version.split("."))) > (0, 5, 0), "Not an upgrade for this partition")
     elf = (folder / (base + ".elf")).read_bytes()
-    check(elf.startswith(b"\x7fELF") and version.encode() in elf.split(b"\0") and
-          b"RCT1:v004:rlog64-v1" in elf.split(b"\0") and b"RIDER-FACTORY-V004" not in elf,
-          "Unverified board, factory image or firmware version")
+    fields = elf.split(b"\0")
+    check(elf.startswith(b"\x7fELF") and version.encode() in fields and FIRMWARE_MODEL.encode() in fields and
+          b"RCT1:v004:rlog64-v1" in fields and b"RIDER-FACTORY-V004" not in elf,
+          "Unverified model, board, factory image or firmware version")
     ufw = (folder / (base + ".ufw")).read_bytes()
     check(192 <= len(ufw) <= 2 * 1024 * 1024 and ufw.endswith(b"JLUFW" + bytes(11)), "Invalid UFW")
-    return dict(board="v004", version=version, minimumVersion="0.5.0",
+    return dict(model=FIRMWARE_MODEL, version=version, minimumVersion="0.5.0",
                 partition="rlog64-v1", method="jl-rcsp-single-bank")
 
 
@@ -119,7 +123,7 @@ def prepare(product, version, commit, notes, folder, output):
         verify_inputs(folder, [original])
         fields = android_metadata(folder / original, version)
     else:
-        base = "rider-core-temp-v004-" + version
+        base = f"{FIRMWARE_MODEL}-{version}"
         original = base + ".ufw"
         verify_inputs(folder, [base + ext for ext in (".elf", ".fw", ".ufw")])
         fields = firmware_metadata(folder, base, version)
@@ -128,7 +132,7 @@ def prepare(product, version, commit, notes, folder, output):
     asset = output / original.replace("+", "-")
     shutil.copyfile(folder / original, asset)
     check(digest(asset) == digest(folder / original), "Asset copy failed")
-    manifest = dict(schema=1, product=product, **fields, commit=commit, notes=notes.strip(),
+    manifest = dict(schema=MANIFEST_SCHEMA[product], product=product, **fields, commit=commit, notes=notes.strip(),
                     asset=dict(name=asset.name, size=asset.stat().st_size, sha256=digest(asset)))
     update = output / "update.json"
     update.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

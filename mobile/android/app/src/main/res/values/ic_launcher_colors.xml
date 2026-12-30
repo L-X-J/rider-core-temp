@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ocbt_celeste">#A3DCCB</color>
+    <color name="ocbt_rubber">#1D2221</color>
+    <color name="ocbt_tan">#CF965A</color>
+    <color name="ocbt_paper">#F3F7F5</color>
+    <color name="ocbt_ink">#12241F</color>
+    <color name="ocbt_pointer">#C93A1E</color>
+</resources>

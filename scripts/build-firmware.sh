@@ -18,7 +18,9 @@ fi
 
 version=$(awk -F'"' '/^#define RIDER_CORE_TEMP_FIRMWARE_VERSION / {print $2}' apps/rider_core_temp/include/rider_core_temp.h)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]] || { echo "Invalid firmware version" >&2; exit 1; }
-name="rider-core-temp-v004-$version"
+model=$(awk -F'"' '/^#define RIDER_CORE_TEMP_NAME / {print $2}' apps/rider_core_temp/include/rider_core_temp.h)
+[[ $model =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || { echo "Invalid firmware model" >&2; exit 1; }
+name="$model-$version"
 out="${RIDER_DIST:-$root/dist}/firmware"
 factory=0
 if [[ $# == 1 && $1 == --provision-v004 && ${GITHUB_ACTIONS:-} != true ]]; then
@@ -36,7 +38,8 @@ make -C "$board" -f Makefile -f "$root/scripts/firmware.mk" -j"$(nproc)" \
     RIDER_PROFILE=v004 RIDER_FACTORY="$factory" TOOL_DIR="$jieli/q32s/bin" BUILD_DIR="$work" rider-package-inputs
 
 cd "$work"
-# Refuse to label an ELF from a different revision as this release.
+# Refuse to label an ELF from a different model or revision as this release.
+LC_ALL=C grep -azFxq "$model" rider-v004.elf || { echo "Firmware model missing from ELF" >&2; exit 1; }
 LC_ALL=C grep -azFxq "$version" rider-v004.elf || { echo "Firmware revision missing from ELF" >&2; exit 1; }
 if [[ $factory == 1 ]]; then
     LC_ALL=C grep -aq 'RIDER-FACTORY-V004' rider-v004.elf

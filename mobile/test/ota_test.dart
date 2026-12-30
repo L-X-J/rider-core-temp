@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icxl_rtemp_companion/ble/ble_controller.dart';
+import 'package:icxl_rtemp_companion/ble/uuids.dart';
 import 'package:icxl_rtemp_companion/models/device_status.dart';
 import 'package:icxl_rtemp_companion/ota/compatibility.dart';
 import 'package:icxl_rtemp_companion/ota/firmware.dart';
@@ -17,7 +18,7 @@ import 'package:icxl_rtemp_companion/updates/github_http.dart';
 import 'release_fixture.dart';
 
 const _target = (session: 1, deviceId: '11:22:33:44:55:66');
-const _name = 'rider-core-temp-v004-0.7.0.ufw';
+const _name = 'OCBT-T1-0.7.0.ufw';
 Uint8List _bytes() => Uint8List(512)..setAll(496, 'JLUFW'.codeUnits);
 
 class _Source implements FirmwareSource {
@@ -36,6 +37,8 @@ class _Link extends BleController {
     firmwareVersion: '0.6.0',
   );
 
+  @override
+  String? updateModel = 'OCBT-T1';
   @override
   String? updateIdentity = FirmwarePolicy.identity;
   void dropLink() {
@@ -61,6 +64,125 @@ class _Link extends BleController {
 }
 
 void main() {
+  test('scan includes the exact old name alongside the OCBT prefix', () {
+    for (final name in ['OCBT-T1', 'OCBT-T2', 'ICXL-RTemp']) {
+      expect(matchesDeviceName(name), isTrue, reason: name);
+    }
+    for (final name in [
+      '',
+      'XOCBT-T1',
+      'ICXL-RTemp2',
+      'XICXL-RTemp',
+      'icxl-rtemp',
+      'ICXL-',
+    ]) {
+      expect(matchesDeviceName(name), isFalse, reason: name);
+    }
+  });
+
+  test(
+    'legacy sensor can migrate to T1 without overriding an incompatible DIS',
+    () async {
+      String? target(String name, String? model, {bool hasModel = true}) =>
+          FirmwarePolicy.updateTarget(
+            advertisedName: name,
+            hasModel: hasModel,
+            reportedModel: model,
+          );
+      final link = _Link()
+        ..updateModel = target('ICXL-RTemp', 'CoreTemp-Rider')
+        ..updateIdentity = 'RCT1:unverified';
+      final feed = Feed()..add('firmware-OCBT-T1-0.6.2');
+      final updates = FirmwareUpdates(link, feed.repo);
+      addTearDown(link.dispose);
+      addTearDown(updates.dispose);
+      await updates.check(manual: true);
+      expect(updates.latest?.name, 'OCBT-T1-0.6.2.ufw');
+      final file = FirmwarePackage.fromBytes('OCBT-T1-0.6.2.ufw', _bytes());
+      expect(link.packageBlockReason(_target, file), isNull);
+      link.updateIdentity = 'RCT1:legacy';
+      expect(link.packageBlockReason(_target, file), isNotNull);
+      expect(target('ICXL-RTemp', 'OCBT-T1'), 'OCBT-T1');
+      expect(target('ICXL-RTemp', null, hasModel: false), 'OCBT-T1');
+      for (final other in [
+        target('ICXL-RTemp', null),
+        target('ICXL-RTemp', 'OCBT-T2'),
+        target('OCBT-T2', 'CoreTemp-Rider'),
+        target('ICXL-RTemp2', 'CoreTemp-Rider'),
+      ]) {
+        expect(FirmwarePolicy.modelBlock(other), isNotNull);
+      }
+    },
+  );
+
+  test(
+    'T1 local packages accept both historical names and reject other targets',
+    () {
+      final link = _Link()..updateIdentity = 'RCT1:unverified';
+      addTearDown(link.dispose);
+      for (final name in [
+        _name,
+        'OCBT-T1-v004-0.7.0.ufw',
+        'rider-core-temp-v004-0.7.0.ufw',
+      ]) {
+        final file = FirmwarePackage.fromBytes(name, _bytes());
+        expect(file.modelHint, 'OCBT-T1');
+        expect(file.versionHint, '0.7.0');
+        expect(link.packageBlockReason(_target, file), isNull, reason: name);
+      }
+      for (final name in [
+        'OCBT-T2-0.7.0.ufw',
+        'OCBT-T1-v003-0.7.0.ufw',
+        'rider-core-temp-0.7.0.ufw',
+        'rider-core-temp-v005-0.7.0.ufw',
+      ]) {
+        final file = FirmwarePackage.fromBytes(name, _bytes());
+        expect(link.packageBlockReason(_target, file), isNotNull, reason: name);
+      }
+    },
+  );
+
+  test(
+    'unknown or different device model blocks both local and online T1 updates',
+    () async {
+      for (final model in [null, '', 'OCBT-T2', 'OCBT-T1-Plus']) {
+        final link = _Link()
+          ..updateModel = model
+          ..updateIdentity = null;
+        final feed = Feed()..add('firmware-OCBT-T1-0.7.0');
+        final updates = FirmwareUpdates(link, feed.repo);
+        addTearDown(link.dispose);
+        addTearDown(updates.dispose);
+        expect(
+          link.packageBlockReason(
+            _target,
+            FirmwarePackage.fromBytes(_name, _bytes()),
+          ),
+          isNotNull,
+        );
+        expect(updates.blocked, isNotNull);
+        await updates.check(manual: true);
+        expect(feed.requests, isEmpty);
+      }
+    },
+  );
+
+  testWidgets('another model gets one warning and no T1 offer', (tester) async {
+    final link = _Link()..updateModel = 'OCBT-T2';
+    link.status = link.status.copyWith(deviceName: 'OCBT-T2');
+    final updates = FirmwareUpdates(link, Feed().repo);
+    addTearDown(link.dispose);
+    addTearDown(updates.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OtaPage(controller: link, target: _target, updates: updates),
+      ),
+    );
+    expect(find.text('OCBT-T2'), findsOneWidget);
+    expect(find.textContaining('不适用 OCBT-T1'), findsOneWidget);
+    expect(find.text('下载并核对固件'), findsNothing);
+  });
+
   testWidgets(
     'legacy local or imported packages cannot jump across the log layout',
     (tester) async {
@@ -88,10 +210,11 @@ void main() {
   );
 
   testWidgets(
-    'online source only opens review and never starts the SDK on download',
+    'unregistered device can review an online update before confirming',
     (tester) async {
-      final link = _Link();
-      final feed = Feed()..add('firmware-v004-0.7.0');
+      final link = _Link()..updateIdentity = 'RCT1:unverified';
+      link.status = link.status.copyWith(firmwareVersion: '0.6.2');
+      final feed = Feed()..add('firmware-OCBT-T1-0.7.0');
       final updates = FirmwareUpdates(link, feed.repo);
       addTearDown(link.dispose);
       addTearDown(updates.dispose);
@@ -102,6 +225,9 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
+      expect(updates.blocked, isNull);
+      expect(find.textContaining('OCBT-T1 ·'), findsOneWidget);
+      expect(find.textContaining('v004'), findsNothing);
       await tester.ensureVisible(find.text('下载并核对固件'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('下载并核对固件'));
@@ -150,7 +276,7 @@ void main() {
     tester,
   ) async {
     final link = _Link();
-    final feed = Feed()..add('firmware-v004-0.7.0');
+    final feed = Feed()..add('firmware-OCBT-T1-0.7.0');
     final updates = FirmwareUpdates(link, feed.repo);
     addTearDown(link.dispose);
     addTearDown(updates.dispose);
@@ -179,7 +305,7 @@ void main() {
   testWidgets(
     'offline check leaves local review, confirmation and readback available',
     (tester) async {
-      final link = _Link();
+      final link = _Link()..updateIdentity = null;
       final feed = Feed()
         ..override = (_, _) async => throw const SocketException('offline');
       final updates = FirmwareUpdates(link, feed.repo);
@@ -230,7 +356,7 @@ void main() {
   testWidgets(
     'external open cannot replace a confirmed package or trigger an early restart',
     (tester) async {
-      final link = _Link();
+      final link = _Link()..updateIdentity = 'RCT1:unverified';
       final pending = FirmwareInbox();
       addTearDown(link.dispose);
       addTearDown(pending.dispose);

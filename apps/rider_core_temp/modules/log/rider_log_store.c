@@ -2,14 +2,29 @@
 #include "rider_log_store.h"
 #include "rider_log_flash.h"
 
-/* AC632N and the host fixtures are little endian. A header and a 1-bit
- * commit map leave exactly 796 five-byte slots in one erase sector. */
-#define LOG_MAGIC 0x31474f4cu /* LOG1 */
-#define MAP_BYTES ((RIDER_LOG_SLOTS + 7) / 8)
-#define DATA_OFFSET (16u + MAP_BYTES)
-#if DATA_OFFSET + RIDER_LOG_SLOTS * RIDER_LOG_RECORD_SIZE != RIDER_LOG_SECTOR_SIZE
-#error "RLOG layout does not fit a sector"
+/* Little-endian header and one commit bit per slot. LOG1 is never appended
+ * to, even if the last sector has free space. LOG2 stores a CRC per slot. */
+#define LOG1_MAGIC 0x31474f4cu
+#define LOG2_MAGIC 0x32474f4cu
+#define LEGACY_OFFSET (16u + (RIDER_LOG_LEGACY_SLOTS + 7) / 8)
+#define DATA_OFFSET (16u + (RIDER_LOG_SLOTS + 7) / 8)
+#define FLASH_STRIDE (RIDER_LOG_RECORD_SIZE + 2u)
+#if LEGACY_OFFSET + RIDER_LOG_LEGACY_SLOTS * RIDER_LOG_LEGACY_SIZE != RIDER_LOG_SECTOR_SIZE || \
+    DATA_OFFSET + RIDER_LOG_SLOTS * FLASH_STRIDE > RIDER_LOG_SECTOR_SIZE
+#error "Invalid RLOG sector layout"
 #endif
+
+uint16_t rider_log_crc16(const uint8_t *p, unsigned n)
+{
+    uint16_t crc = 0xffff;
+    while (n--) {
+        crc ^= (uint16_t)*p++ << 8;
+        for (unsigned bit = 0; bit < 8; ++bit) {
+            crc = (crc << 1) ^ ((crc & 0x8000) ? 0x1021 : 0);
+        }
+    }
+    return crc;
+}
 
 void rider_log_pack(uint8_t out[5], int16_t skin, int16_t core, uint8_t bpm,
                     uint8_t battery, uint8_t charge, uint8_t key)
@@ -39,7 +54,7 @@ static int blank(const uint8_t *p, unsigned n)
 
 static int verified_write(uint32_t offset, const void *src, unsigned n)
 {
-    uint8_t check[16];
+    uint8_t check[FLASH_STRIDE];
     return n <= sizeof(check) && rider_log_flash_write(offset, src, n) &&
            rider_log_flash_read(offset, check, n) && !memcmp(check, src, n);
 }
@@ -66,12 +81,27 @@ __attribute__((noinline)) int rider_store_mount(rider_log_store_t *store)
         if (!rider_log_flash_read(base, header, sizeof(header))) {
             return 0;
         }
-        if (header[0] != LOG_MAGIC || header[1] != ~LOG_MAGIC || header[2] != ~header[3]) {
+        if (blank((const uint8_t *)header, sizeof(header))) {
             continue;
         }
+        if ((header[0] != LOG1_MAGIC && header[0] != LOG2_MAGIC) ||
+            header[0] != ~header[1] || header[2] != ~header[3]) {
+            /* Only an interrupted LOG2 header program on an untouched map
+             * can be ignored. Never initialize an unknown log version. */
+            if ((header[0] == UINT32_MAX ||
+                 ((header[0] & LOG2_MAGIC) == LOG2_MAGIC && header[1] == ~LOG2_MAGIC)) &&
+                (header[1] & ~LOG2_MAGIC) == ~LOG2_MAGIC &&
+                (header[2] | header[3]) == UINT32_MAX &&
+                rider_log_flash_read(base + sizeof(header), map, 1) && map[0] == 0xff) {
+                continue;
+            }
+            return 0;
+        }
+        store->is_legacy[i] = header[0] == LOG1_MAGIC;
+        unsigned slots = store->is_legacy[i] ? RIDER_LOG_LEGACY_SLOTS : RIDER_LOG_SLOTS;
         /* Only a consecutive committed prefix can be exposed. A torn erase
          * must not resurrect any slots after the first uncommitted one. */
-        for (j = 0; j < RIDER_LOG_SLOTS; ++j) {
+        for (j = 0; j < slots; ++j) {
             unsigned byte = j / 8;
             if (!(j % (8 * sizeof(map))) &&
                 !rider_log_flash_read(base + sizeof(header) + byte, map, sizeof(map))) {
@@ -101,6 +131,11 @@ __attribute__((noinline)) int rider_store_mount(rider_log_store_t *store)
             first[current] + store->used[current] != store->next - store->count) {
             break;
         }
+        if (store->is_legacy[current]) {
+            store->legacy += store->used[current];
+        } else if (store->legacy) {
+            return 0; /* Unsupported order after a downgrade. */
+        }
         store->count += store->used[current];
         current = previous(current);
     }
@@ -109,10 +144,10 @@ __attribute__((noinline)) int rider_store_mount(rider_log_store_t *store)
         store->used[current] = 0;
         current = previous(current);
     }
-    if (store->used[store->head] < RIDER_LOG_SLOTS) {
-        uint8_t tail[5];
+    if (!store->is_legacy[store->head] && store->used[store->head] < RIDER_LOG_SLOTS) {
+        uint8_t tail[FLASH_STRIDE];
         uint32_t addr = store->head * RIDER_LOG_SECTOR_SIZE + DATA_OFFSET +
-                        store->used[store->head] * RIDER_LOG_RECORD_SIZE;
+                        store->used[store->head] * FLASH_STRIDE;
         if (!rider_log_flash_read(addr, tail, sizeof(tail))) {
             return 0;
         }
@@ -126,7 +161,7 @@ static int advance_sector(rider_log_store_t *store)
 {
     unsigned i = (store->head + 1) % RIDER_LOG_SECTORS;
     uint32_t base = i * RIDER_LOG_SECTOR_SIZE;
-    uint32_t header[4] = {LOG_MAGIC, ~LOG_MAGIC, store->next, ~store->next};
+    uint32_t header[4] = {LOG2_MAGIC, ~LOG2_MAGIC, store->next, ~store->next};
     uint8_t check[64];
 
     if (!rider_log_flash_erase(base)) {
@@ -139,8 +174,15 @@ static int advance_sector(rider_log_store_t *store)
             return 0;
         }
     }
-    if (!verified_write(base, header, sizeof(header))) {
+    /* Program magic last. A reset during the header leaves either no magic
+     * or a partial magic paired with a verified LOG2 complement. */
+    if (!verified_write(base + 4, header + 1, sizeof(header) - 4) ||
+        !verified_write(base, header, 4)) {
         return 0;
+    }
+    if (store->is_legacy[i]) {
+        store->legacy -= store->used[i];
+        store->is_legacy[i] = 0;
     }
     store->count -= store->used[i];
     store->used[i] = 0;
@@ -150,7 +192,7 @@ static int advance_sector(rider_log_store_t *store)
 }
 
 /* A failed program invalidates the RAM cursor. Remount before any further IO. */
-int rider_store_append(rider_log_store_t *store, const uint8_t record[5])
+int rider_store_append(rider_log_store_t *store, const uint8_t record[RIDER_LOG_RECORD_SIZE])
 {
     if (store->rotate && !advance_sector(store)) {
         return 0;
@@ -158,7 +200,12 @@ int rider_store_append(rider_log_store_t *store, const uint8_t record[5])
     unsigned slot = store->used[store->head];
     uint32_t base = store->head * RIDER_LOG_SECTOR_SIZE;
     uint8_t commit = (uint8_t)(0xffu << ((slot % 8) + 1));
-    if (!verified_write(base + DATA_OFFSET + slot * RIDER_LOG_RECORD_SIZE, record, 5) ||
+    uint8_t row[FLASH_STRIDE];
+    uint16_t crc = rider_log_crc16(record, RIDER_LOG_RECORD_SIZE);
+    memcpy(row, record, RIDER_LOG_RECORD_SIZE);
+    row[RIDER_LOG_RECORD_SIZE] = crc;
+    row[RIDER_LOG_RECORD_SIZE + 1] = crc >> 8;
+    if (!verified_write(base + DATA_OFFSET + slot * FLASH_STRIDE, row, sizeof(row)) ||
         !verified_write(base + 16 + slot / 8, &commit, 1)) {
         return 0;
     }
@@ -169,7 +216,7 @@ int rider_store_append(rider_log_store_t *store, const uint8_t record[5])
 }
 
 int rider_store_read(const rider_log_store_t *store, uint32_t first,
-                     uint16_t count, uint8_t *out)
+                     uint16_t count, unsigned width, uint8_t *out)
 {
     uint32_t behind = store->next - first;
     unsigned sector = store->head;
@@ -182,13 +229,30 @@ int rider_store_read(const rider_log_store_t *store, uint32_t first,
     }
     while (count) {
         unsigned n = count < behind ? count : behind;
-        uint32_t addr = sector * RIDER_LOG_SECTOR_SIZE + DATA_OFFSET +
-                        (store->used[sector] - behind) * RIDER_LOG_RECORD_SIZE;
-        if (!n || !rider_log_flash_read(addr, out, n * RIDER_LOG_RECORD_SIZE)) {
+        unsigned slot = store->used[sector] - behind;
+        uint32_t base = sector * RIDER_LOG_SECTOR_SIZE;
+        if (!n || width != (store->is_legacy[sector] ? RIDER_LOG_LEGACY_SIZE :
+                                                       RIDER_LOG_RECORD_SIZE)) {
             return 0;
         }
+        if (store->is_legacy[sector]) {
+            if (!rider_log_flash_read(base + LEGACY_OFFSET + slot * width, out, n * width)) {
+                return 0;
+            }
+        } else {
+            for (unsigned i = 0; i < n; ++i) {
+                uint8_t row[FLASH_STRIDE];
+                if (!rider_log_flash_read(base + DATA_OFFSET + (slot + i) * FLASH_STRIDE,
+                                          row, sizeof(row)) ||
+                    rider_log_crc16(row, width) !=
+                        (uint16_t)(row[width] | ((uint16_t)row[width + 1] << 8))) {
+                    return 0;
+                }
+                memcpy(out + i * width, row, width);
+            }
+        }
         count -= n;
-        out += n * RIDER_LOG_RECORD_SIZE;
+        out += n * width;
         sector = (sector + 1) % RIDER_LOG_SECTORS;
         behind = store->used[sector];
     }

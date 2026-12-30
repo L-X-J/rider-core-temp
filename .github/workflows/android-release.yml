@@ -116,7 +116,7 @@ jobs:
   publish:
     needs: sign
     if: >-
-      github.repository == 'L-X-J/rider-core-temp' && github.event_name == 'push' &&
+      github.repository == 'L-X-J/OpenCoreBodyTemp' && github.event_name == 'push' &&
       github.ref == 'refs/heads/master' && needs.sign.result == 'success'
     permissions:
       contents: write

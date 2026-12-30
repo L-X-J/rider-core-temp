@@ -66,6 +66,7 @@ static void clear_core(rider_temperature_snapshot_t *snapshot, uint8_t state)
     snapshot->core_temperature_centi = UNAVAILABLE_CENTI;
     snapshot->core_source_sequence = 0;
     snapshot->core_history_seconds = 0;
+    snapshot->resume_warmup = 0;
     snapshot->core_state = state;
     snapshot->model_mode = RIDER_CORE_MODEL_SKIN_ONLY; /* Legacy wire ID 0 (no HR model). */
 }
@@ -147,6 +148,18 @@ static void consume_core(const rider_temperature_filter_output_t *skin,
     if (!skin->core_input_valid || !skin->skin_trusted ||
         skin->freshness != RIDER_TEMP_FRESHNESS_FRESH ||
         skin->quality < RIDER_TEMP_QUALITY_FAIR) {
+        if (skin->state == RIDER_TEMP_STATE_DETACH_SUSPECTED) {
+            rider_snapshot.reset_reason = skin->valid ? RIDER_RESET_SUSPECT : RIDER_RESET_DETACHED;
+        } else if (!rider_snapshot.sensor_valid) {
+            rider_snapshot.reset_reason = rider_snapshot.driver_status == RIDER_TEMP_STATUS_STALE ?
+                RIDER_RESET_STALE : RIDER_RESET_SENSOR;
+        } else if (skin->state == RIDER_TEMP_STATE_STALE) {
+            rider_snapshot.reset_reason = RIDER_RESET_STALE;
+        } else if (skin->state == RIDER_TEMP_STATE_NOT_WORN) {
+            rider_snapshot.reset_reason = RIDER_RESET_CONTACT;
+        } else if (skin->skin_trusted) {
+            rider_snapshot.reset_reason = RIDER_RESET_QUALITY;
+        } /* Settling must not mask the preceding failure in the 5 s log. */
         memset(&model, 0, sizeof(model));
         return;
     }
@@ -158,6 +171,8 @@ static void consume_core(const rider_temperature_filter_output_t *skin,
     model.have_skin = 1;
     model.last_skin_ms = now;
     if (!rider_snapshot.heart_rate_valid) {
+        rider_snapshot.reset_reason = hr->state == RIDER_HR_STALE ?
+            RIDER_RESET_HR_TIMEOUT : RIDER_RESET_HR_ABSENT;
         model.active = 0;
         if (now - model.last_sample_ms > RIDER_CORE_TEMP_RESUME_GRACE_MS) {
             model.warmed = 0;
@@ -168,7 +183,11 @@ static void consume_core(const rider_temperature_filter_output_t *skin,
     rider_snapshot.core_input_valid = 1;
     elapsed = now - model.last_sample_ms;
     if (!model.active || model.stream_id != hr->stream_id) {
+        if (model.active) {
+            rider_snapshot.reset_reason = RIDER_RESET_HR_STREAM;
+        }
         begin_segment(now, hr);
+        rider_snapshot.resume_warmup = model.warmed;
         return;
     }
     /* The sensor task polls HR around once per second. Split this interval at
@@ -177,6 +196,7 @@ static void consume_core(const rider_temperature_filter_output_t *skin,
     if (!add_elapsed(old_ms, model.last_bpm, skin->sequence) ||
         !add_elapsed(elapsed - old_ms, hr->bpm, skin->sequence)) {
         memset(&model, 0, sizeof(model));
+        rider_snapshot.reset_reason = RIDER_RESET_MODEL_RANGE;
         clear_core(&rider_snapshot, RIDER_CORE_STATE_INVALID);
         return;
     }
@@ -185,6 +205,7 @@ static void consume_core(const rider_temperature_filter_output_t *skin,
     covered_seconds = (uint32_t)model.segment_minutes * 60u + model.observed_ms / 1000u;
     rider_snapshot.core_history_seconds = covered_seconds < UINT16_MAX ?
                                          (uint16_t)covered_seconds : UINT16_MAX;
+    rider_snapshot.resume_warmup = model.warmed && !model.segment_minutes;
     if (!model.warmed || !model.segment_minutes) {
         return;
     }
@@ -215,6 +236,7 @@ void rider_estimator_init(void)
     rider_snapshot.heart_rate_delta_1m = UNAVAILABLE_CENTI;
     rider_snapshot.quality = RIDER_TEMP_QUALITY_NA;
     rider_snapshot.sensor_status = RIDER_TEMP_STATUS_NO_DEVICE;
+    rider_snapshot.driver_status = RIDER_TEMP_STATUS_NO_DEVICE;
     rider_snapshot.model_version = RIDER_CORE_TEMP_MODEL_VERSION;
     last_tick_sequence = 0;
     missing_ticks = 0;
@@ -236,9 +258,23 @@ void rider_estimator_consume(const rider_temperature_sample_t *sample)
     rider_heart_rate_get(&hr);
     apply_heart_rate(&rider_snapshot, &hr);
     now = hr.source == RIDER_HR_SOURCE_NONE ? sys_timer_get_ms() : hr.received_ms + hr.age_ms;
+    /* Also check elapsed time if the scheduler itself stalled: a consecutive
+     * sequence number does not prove that samples arrived on time. */
+    if (rider_snapshot.sensor_valid &&
+        now - rider_snapshot.sample_ms >= RIDER_TEMP_STALE_AFTER_TICKS * 1000u) {
+        rider_temp_filter_interrupt();
+        memset(&model, 0, sizeof(model));
+        rider_snapshot.reset_reason = RIDER_RESET_STALE;
+    }
     rider_temp_filter_consume(sample, &skin);
+    rider_snapshot.sample_ms = now;
+    rider_snapshot.driver_status = sample ? sample->status : RIDER_TEMP_STATUS_NO_DEVICE;
     rider_snapshot.sequence = skin.sequence;
     rider_snapshot.sensor_valid = sample && sample->valid && sample->status == RIDER_TEMP_STATUS_OK;
+    if (skin.status == RIDER_TEMP_STATUS_STALE) {
+        rider_snapshot.sensor_valid = 0;
+        rider_snapshot.driver_status = RIDER_TEMP_STATUS_STALE;
+    }
     rider_snapshot.sensor_temperature_centi = rider_snapshot.sensor_valid ?
                                                sample->temperature_centi : UNAVAILABLE_CENTI;
     rider_snapshot.sensor_status = skin.status;
@@ -265,11 +301,30 @@ void rider_estimator_consume(const rider_temperature_sample_t *sample)
     consume_core(&skin, &hr, now);
     publish();
     log_info("Estimator seq=%u skin=%d core=%d state=%u quality=%u bpm=%u "
-             "hr_used=%u history_s=%u\n", (unsigned)skin.sequence,
+             "hr_used=%u history_s=%u reset=%u resume=%u driver=%u ms=%u\n", (unsigned)skin.sequence,
              (int)rider_snapshot.skin_temperature_centi, (int)rider_snapshot.core_temperature_centi,
              (unsigned)rider_snapshot.core_state, (unsigned)rider_snapshot.quality,
              (unsigned)rider_snapshot.heart_rate, (unsigned)rider_snapshot.heart_rate_used,
-             (unsigned)rider_snapshot.core_history_seconds);
+             (unsigned)rider_snapshot.core_history_seconds, (unsigned)rider_snapshot.reset_reason,
+             (unsigned)rider_snapshot.resume_warmup, (unsigned)rider_snapshot.driver_status,
+             (unsigned)now);
+}
+
+static void invalidate_stale(rider_temperature_snapshot_t *s)
+{
+    clear_core(s, RIDER_CORE_STATE_INVALID);
+    s->sensor_valid = s->contact_valid = s->skin_valid = 0;
+    s->sensor_temperature_centi = s->contact_temperature_centi =
+        s->skin_temperature_centi = UNAVAILABLE_CENTI;
+    s->skin_source_sequence = 0;
+    s->slope_centi_per_min = 0;
+    s->contact_samples = s->typical_samples = 0;
+    s->quality = RIDER_TEMP_QUALITY_NA;
+    s->confidence = 0;
+    s->driver_status = s->sensor_status = RIDER_TEMP_STATUS_STALE;
+    s->reset_reason = RIDER_RESET_STALE;
+    s->temperature_state = RIDER_TEMP_STATE_STALE;
+    s->data_freshness = RIDER_TEMP_FRESHNESS_STALE;
 }
 
 void rider_estimator_copy_snapshot(rider_temperature_snapshot_t *snapshot)
@@ -285,9 +340,16 @@ void rider_estimator_copy_snapshot(rider_temperature_snapshot_t *snapshot)
     local_irq_enable();
     rider_heart_rate_get(&hr);
     apply_heart_rate(snapshot, &hr);
+    if (snapshot->sensor_valid &&
+        sys_timer_get_ms() - snapshot->sample_ms >= RIDER_TEMP_STALE_AFTER_TICKS * 1000u) {
+        invalidate_stale(snapshot);
+        return;
+    }
     /* A stop, timeout + resume or disconnect may fall between sensor samples. */
     if (snapshot->core_input_valid &&
         (!snapshot->heart_rate_valid || stream != hr.stream_id)) {
+        snapshot->reset_reason = snapshot->heart_rate_valid ? RIDER_RESET_HR_STREAM :
+            (hr.state == RIDER_HR_STALE ? RIDER_RESET_HR_TIMEOUT : RIDER_RESET_HR_ABSENT);
         clear_core(snapshot, snapshot->heart_rate_valid ? RIDER_CORE_STATE_WARMUP :
                                                          RIDER_CORE_STATE_EMPTY);
     }
@@ -303,21 +365,10 @@ void rider_estimator_tick(uint32_t latest_sequence)
     if (missing_ticks < 0xff) {
         ++missing_ticks;
     }
-    if (missing_ticks >= RIDER_TEMP_STALE_AFTER_TICKS && rider_snapshot.contact_valid) {
-        rider_temp_filter_init();
+    if (missing_ticks == RIDER_TEMP_STALE_AFTER_TICKS) {
+        rider_temp_filter_interrupt();
         memset(&model, 0, sizeof(model));
-        clear_core(&rider_snapshot, RIDER_CORE_STATE_INVALID);
-        rider_snapshot.sensor_valid = rider_snapshot.contact_valid = rider_snapshot.skin_valid = 0;
-        rider_snapshot.sensor_temperature_centi = rider_snapshot.contact_temperature_centi =
-            rider_snapshot.skin_temperature_centi = UNAVAILABLE_CENTI;
-        rider_snapshot.skin_source_sequence = 0;
-        rider_snapshot.slope_centi_per_min = 0;
-        rider_snapshot.contact_samples = rider_snapshot.typical_samples = 0;
-        rider_snapshot.quality = RIDER_TEMP_QUALITY_NA;
-        rider_snapshot.confidence = 0;
-        rider_snapshot.sensor_status = RIDER_TEMP_STATUS_NO_DEVICE;
-        rider_snapshot.temperature_state = RIDER_TEMP_STATE_STALE;
-        rider_snapshot.data_freshness = RIDER_TEMP_FRESHNESS_STALE;
+        invalidate_stale(&rider_snapshot);
         publish();
         log_info("Temperature sample stale: seq=%u\n", (unsigned)latest_sequence);
     }

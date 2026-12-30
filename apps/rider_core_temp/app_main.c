@@ -68,6 +68,7 @@ static void rider_app_start(void)
     rider_board_charge_events(1);
     log_info("v004 charger awaiting USB and trim\n");
 #endif
+    log_info("Firmware name: %s\n", RIDER_CORE_TEMP_NAME);
     log_info("Firmware version: %s\n", RIDER_CORE_TEMP_FIRMWARE_VERSION);
     clk_set("sys", BT_NORMAL_HZ);
     bt_pll_para(TCFG_CLOCK_OSC_HZ, clk_get("sys"), 0, 0);
@@ -148,7 +149,7 @@ static const struct application_operation rider_application_ops = {
 };
 
 REGISTER_APPLICATION(rider_core_temp_application) = {
-    .name = "rider_core_temp",
+    .name = RIDER_CORE_TEMP_NAME,
     .action = ACTION_RIDER_CORE_TEMP,
     .ops = &rider_application_ops,
     .state = APP_STA_DESTROY,
@@ -172,7 +173,7 @@ void app_main(void)
     rider_power_key_start();
 #endif
     init_intent(&it);
-    it.name = "rider_core_temp";
+    it.name = RIDER_CORE_TEMP_NAME;
     it.action = ACTION_RIDER_CORE_TEMP;
     start_app(&it);
 }

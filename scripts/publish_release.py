@@ -6,10 +6,11 @@ import re
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 from release_bundle import (
-    STABLE, TARGETS, build_version, check, check_increase, digest, release_tag, verify_inputs,
+    FIRMWARE_MODEL, FIRMWARE_TAG_PREFIX, MANIFEST_SCHEMA, STABLE, TARGETS, build_version, check, check_increase,
+    digest, release_tag, verify_inputs,
 )
 
-REPO = "L-X-J/rider-core-temp"
+REPO = "L-X-J/OpenCoreBodyTemp"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -43,6 +44,8 @@ def publication_target(env):
 def reject_duplicate(tag):
     # Include drafts in the check. The create-ref API will also reject existing
     # tags atomically, including tags without a release.
+    # The original v004 tags and the T1 tags share one version history.
+    firmware_tags = (FIRMWARE_TAG_PREFIX, "firmware-v004-")
     page = 1
     while True:
         releases = api(f"releases?per_page=100&page={page}")
@@ -50,7 +53,8 @@ def reject_duplicate(tag):
             old = release["tag_name"]
             check(old != tag, "Release already exists")
             if ((tag.startswith("android-") and re.fullmatch(r"android-\d+\.\d+\.\d+-\d+", old)) or
-                    (tag.startswith("firmware-v004-") and re.fullmatch("firmware-v004-" + STABLE, old))):
+                    (tag.startswith(FIRMWARE_TAG_PREFIX) and
+                     any(re.fullmatch(re.escape(prefix) + STABLE, old) for prefix in firmware_tags))):
                 check_increase(old, tag)
         if len(releases) < 100:
             return
@@ -60,7 +64,8 @@ def reject_duplicate(tag):
 def publish(tag, sha, folder):
     manifest = json.loads((folder / "update.json").read_text())
     check(manifest["commit"] == sha and re.fullmatch("[a-f0-9]{40}", sha), "Build SHA changed")
-    check(manifest["schema"] == 1 and manifest["product"] in TARGETS and
+    check(manifest["product"] in TARGETS and type(manifest["schema"]) is int and
+          manifest["schema"] == MANIFEST_SCHEMA[manifest["product"]] and
           re.fullmatch(STABLE, manifest["version"]), "Unexpected manifest")
     version = manifest["version"]
     if manifest["product"] == "android":
@@ -69,8 +74,10 @@ def publish(tag, sha, folder):
     if manifest["product"] == "android":
         name = f'rider-core-temp-{tag}-arm64-release.apk'
     else:
-        check(manifest["board"] == "v004" and manifest["partition"] == "rlog64-v1", "Wrong target")
-        name = 'rider-core-temp-v004-' + manifest["version"] + '.ufw'
+        check(manifest.get("model") == FIRMWARE_MODEL and "board" not in manifest and
+              manifest["partition"] == "rlog64-v1" and manifest["method"] == "jl-rcsp-single-bank",
+              "Wrong target")
+        name = f'{FIRMWARE_MODEL}-{version}.ufw'
     check(manifest["asset"]["name"] == name and manifest["asset"]["size"] == (folder / name).stat().st_size,
           "Unexpected release binary")
     assets = [manifest["asset"]["name"], "update.json", "SHA256SUMS"]

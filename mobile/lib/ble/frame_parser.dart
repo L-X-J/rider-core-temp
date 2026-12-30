@@ -51,14 +51,21 @@ class FrameParser {
     final bd = ByteData.sublistView(data);
     final ts = timestamp ?? DateTime.now();
 
+    // Old snapshots predate the v2 validity contract. A v2 frame with
+    // a cleared bit cannot revive bytes from a previous measurement.
+    double? channel(int offset, int flag) =>
+        data[offsetProtocolVersion] == 2 && (data[offsetFlags] & flag) == 0
+        ? null
+        : _tempAt(bd, offset);
+
     return TempSample(
       timestamp: ts,
       protocolVersion: data[offsetProtocolVersion],
       flags: data[offsetFlags],
       sequence: bd.getUint32(offsetSequence, Endian.little),
-      sensorRaw: _tempAt(bd, offsetSensorRaw),
-      skinFiltered: _tempAt(bd, offsetSkinFiltered),
-      core: _tempAt(bd, offsetPublishedCore),
+      sensorRaw: channel(offsetSensorRaw, 0x01),
+      skinFiltered: channel(offsetSkinFiltered, 0x04),
+      core: channel(offsetPublishedCore, 0x10),
       heartRateBpm:
           (data[offsetFlags] & heartRateValidFlag) != 0 &&
               data[offsetHeartRate] != 0

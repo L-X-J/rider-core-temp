@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icxl_rtemp_companion/app_info.dart';
 import 'package:icxl_rtemp_companion/ble/ble_controller.dart';
 import 'package:icxl_rtemp_companion/ble/history_reader.dart';
 import 'package:icxl_rtemp_companion/export/csv_exporter.dart';
@@ -70,7 +71,7 @@ class _DevicePageState extends State<DevicePage> {
     final target = widget.controller.otaTarget;
     if (target == null ||
         widget.controller.status.connection != ConnectionStateUi.connected) {
-      _message('已保留升级包，请连接支持升级的 Rider 设备。');
+      _message('已保留升级包，请连接支持升级的胸带。');
       return;
     }
     _openOta(target);
@@ -232,7 +233,7 @@ class _DevicePageState extends State<DevicePage> {
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    st.deviceName ?? 'ICXL-RTemp',
+                    st.deviceName ?? deviceModel,
                     style: AppTokens.objectTitle,
                   ),
                 ),

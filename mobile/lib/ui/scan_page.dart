@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:icxl_rtemp_companion/app_info.dart';
 import 'package:icxl_rtemp_companion/ble/ble_controller.dart';
 import 'package:icxl_rtemp_companion/models/device_status.dart';
 import 'package:icxl_rtemp_companion/ota/firmware.dart';
@@ -264,7 +265,7 @@ class _ScanPageState extends State<ScanPage> {
                       const Padding(
                         padding: AppTokens.inset,
                         child: Text(
-                          '打开 ICXL-RTemp，让手机靠近胸带。',
+                          '打开 $deviceModel，让手机靠近胸带。',
                           style: AppTokens.body,
                         ),
                       ),

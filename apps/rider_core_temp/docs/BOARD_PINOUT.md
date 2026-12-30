@@ -1,8 +1,8 @@
-# Rider CoreTemp 板级脚位说明
+# OpenCoreBodyTemp 板级脚位说明
 
 本文记录 `apps/rider_core_temp` 在 **新生产板** 与 **旧 AC632 DevKit（J12）** 上的 GPIO 对照。量产改脚只修改 `board/bd19/board_ac632n_rider_cfg.h` 中的板级宏，不要在业务模块里写死寄存器。
 
-BLE 协议帧布局见 [BLE_PROTOCOL.md](./BLE_PROTOCOL.md)。实时帧不含按键事件，按键事件可通过设备历史日志导出。片内充电板通过原调试帧报告充电状态。
+BLE 协议帧布局见 [BLE_PROTOCOL.md](./BLE_PROTOCOL.md)。按键不上报 BLE。片内充电板通过原调试帧报告充电状态。
 
 ## 新旧脚位对照
 

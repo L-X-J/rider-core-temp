@@ -6,16 +6,16 @@ Codex 在任何代码生成前必须读取 AGENT.md 并严格遵守其中的架�
 
 ## 系统分层结构
 
-Rider CoreTemp 基于杰理 AC63 SDK。根级 Makefile 只编排 Rider 目标，板级 Makefile 选择芯片、宏定义、头文件和源文件。
+OpenCoreBodyTemp 基于杰理 AC63 SDK。OCBT 配套 App 识别 `OCBT-` 前缀和完整旧广播名 `ICXL-RTemp`。根级 Makefile 只编排 Rider 目标，板级 Makefile 选择芯片、宏定义、头文件和源文件。
 
 - **Interface / Application**：`apps/rider_core_temp`，负责应用入口、协议业务、用户配置和产品级诊断。
 - **Component / Common**：`apps/common`，负责跨应用复用的设备、升级、音频和第三方协议组件。
 - **Platform / CPU**：`cpu/<chip>`，负责芯片相关外设、音频、启动和链接脚本输入。
 - **Library / SDK**：`include_lib`，提供 SDK、驱动和协议栈的公开头文件及预编译库接口。
 - **Infrastructure / Tools**：根 `Makefile`、板级 `Makefile` 和 `tools`，负责构建、预处理、链接和下载。
-- **固件打包**　`firmware-release.yml` 支持自动及手动运行 v004 的测试与离线构建。`scripts/build-firmware.sh` 和 `scripts/firmware.mk` 复用板级 Makefile，不执行 USB 下载目标。详见[构建说明](docs/build.md#固件)。
+- **固件打包**　`firmware-release.yml` 支持自动及手动运行 OCBT-T1 的测试与离线构建，内部沿用 `RIDER_PROFILE=v004`。`scripts/build-firmware.sh` 和 `scripts/firmware.mk` 复用板级 Makefile，不执行 USB 下载目标。详见[构建说明](docs/build.md#固件)。
 - **IDE Integration**：根 `CMakeLists.txt` 和 `CMakePresets.json` 只建立 CLion 的代码模型，并调用现有 Makefile；不得承载固件业务逻辑。
-- **Android**　`mobile/` 包含 Flutter 配套 App 与原生 OTA 适配。`scripts/build-android.sh` 负责构建和测试，`scripts/sign-android.sh` 在独立的发布作业中签名。详见[签名说明](docs/android-signing.md)。
+- **Android 与 iOS**　`mobile/` 包含 Flutter 配套 App 与原生 OTA 适配。`scripts/build-android.sh` 负责构建和测试，`scripts/sign-android.sh` 在独立的发布作业中签名。详见[签名说明](docs/android-signing.md)。
 
 ## 发版入口
 
@@ -57,7 +57,7 @@ Rider CoreTemp 的电源手势由 `apps/rider_core_temp/modules/power/rider_powe
 
 Rider 循环日志由 `modules/log` 管理采样、位编码和扇区恢复，`board/bd19/rider_log_flash.c` 负责 SDK 分区校验和 Flash IO。只记录与 BLE 相同发布条件下的核心估值。`modules/bt/rider_history.c` 负责按键确认、快照和分页。Flutter 的 `ble/history_reader.dart` 校验和还原数据，`export/csv_exporter.dart` 负责文件和分享，实时曲线与设备历史分别导出。
 
-Rider 配套 App 的 [`lib/ota`](mobile/lib/ota/) 将固件来源和升级会话分开。`LocalFirmwareSource` 负责应用内选择，`FirmwareFiles` 与 `FirmwareImport` 负责系统打开文件。`OnlineFirmwareSource` 只接收 GitHub Release 核验过的 UFW。三条路径均通过 `FirmwarePackage` 和 `FirmwarePolicy` 校验，文件导入只进入核对页，用户确认后才能升级。v004 要求核板登记，普通镜像只读 VM。升级兼容性读取 `2131`，跨 0.5.0 分区必须有线迁移。`BleController` 复核连接、版本、板型和电量，暂停采集并释放连接，再由相应平台的 `RiderOta` 接入杰理 SDK。日常连接只发现 AE00，确认升级后才订阅 AE02。升级与日志导出互斥，SDK 报告完成后再从原设备读取 `2A26` 核对版本。
+Rider 配套 App 的 [`lib/ota`](mobile/lib/ota/) 将固件来源和升级会话分开。`LocalFirmwareSource` 负责应用内选择，`FirmwareFiles` 与 `FirmwareImport` 负责系统打开文件。`OnlineFirmwareSource` 只接收 GitHub Release 核验过的 UFW。三条路径均通过 `FirmwarePackage` 和 `FirmwarePolicy` 校验，文件导入只进入核对页，用户确认后才能升级。研发阶段所有 App 包均允许未登记或缺少 `2131` 的设备参与升级，普通镜像只读板型登记。若 `2131` 明确报告旧板、登记模式、分区异常或未知状态则停止升级。对外按型号命名和校验固件，OCBT-T1 兼容旧 v004 包及广播 `ICXL-RTemp`、型号为 `CoreTemp-Rider` 的旧设备。跨 0.5.0 分区必须有线迁移。`BleController` 复核连接、型号、版本、可用的兼容状态和电量，暂停采集并释放连接，再由 Android 和 iOS 的 `RiderOta` 接入杰理 SDK。日常连接只发现 AE00，确认升级后才订阅 AE02。升级与日志导出互斥，SDK 报告完成后再从原设备读取 `2A26` 核对版本。移动端样式以 [DESIGN.md](DESIGN.md) 和 [统一 Token](mobile/lib/theme/app_theme.dart) 为准。
 
 Rider 产品固件版本的唯一真相源是 `apps/rider_core_temp/include/rider_core_temp.h` 中的 `RIDER_CORE_TEMP_FIRMWARE_VERSION`，格式必须为 SemVer。任何包含 Rider 固件源码、板级配置或固件构建配置的推送，必须在推送前递增该版本（至少递增 patch，或按变更语义提升 minor/major），且不得复用已经烧录过的版本号；启动串口日志和 BLE Device Information `0x2A26` 必须直接引用该宏，不得复制独立版本常量。版本变化必须同步 Rider 模块说明、调试说明和算法记录。
 

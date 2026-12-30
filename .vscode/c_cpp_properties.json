@@ -1,7 +1,7 @@
 {
     "configurations": [
         {
-            "name": "Rider CoreTemp (bd19)",
+            "name": "OpenCoreBodyTemp (bd19)",
             "compileCommands": "${workspaceFolder}/cmake-build-clion/compile_commands.json",
             "includePath": [
                 "${workspaceFolder}/apps/rider_core_temp/include",
@@ -32,6 +32,8 @@
                 "${workspaceFolder}/apps/common/third_party_profile/common",
                 "${workspaceFolder}/apps/common/third_party_profile/jieli",
                 "${workspaceFolder}/apps/common/third_party_profile/jieli/JL_rcsp",
+                "${workspaceFolder}/apps/common/third_party_profile/jieli/JL_rcsp/bt_trans_data",
+                "${workspaceFolder}/apps/common/third_party_profile/jieli/JL_rcsp/rcsp_updata",
                 "${workspaceFolder}/apps/common/third_party_profile/jieli/gatt_common",
                 "${workspaceFolder}/cpu/bd19"
             ],

@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:icxl_rtemp_companion/app_info.dart';
+import 'package:icxl_rtemp_companion/ota/compatibility.dart';
 
 class OtaException implements Exception {
   const OtaException(this.message);
@@ -17,10 +19,22 @@ class FirmwarePackage {
   final Uint8List bytes;
   final String sha256Hex;
   final String? onlineMinimum;
-  String? get boardHint => RegExp(
-    r'^rider-core-temp-(v[0-9]+)-',
+  // Both historical v004 filename prefixes refer to the T1 hardware.
+  static final _fileName = RegExp(
+    '^($deviceModel|rider-core-temp)-(?:(${FirmwarePolicy.legacyBoard})-)?'
+    r'([0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?)\.ufw$',
     caseSensitive: false,
-  ).firstMatch(name)?.group(1)?.toLowerCase();
+  );
+
+  late final _match = _fileName.firstMatch(name);
+  String? get modelHint =>
+      _match?[1]?.toLowerCase() == deviceModel.toLowerCase() ||
+          _match?[2] != null
+      ? deviceModel
+      : null;
+
+  /// A filename is a hint for the post-reboot check, never a device reading.
+  String? get versionHint => _match?[3];
 
   // The 512 KiB Rider currently ships ~394 KiB UFWs, including the loader.
   // Bound allocations independently of package versions and flash layout.
@@ -33,7 +47,7 @@ class FirmwarePackage {
           r'[\\/\x00-\x1F\x7F\u202A-\u202E\u2066-\u2069]',
         ).hasMatch(name) ||
         !name.toLowerCase().endsWith('.ufw')) {
-      throw const OtaException('请选择 Rider 的 .ufw 升级包。');
+      throw const OtaException('请选择 .ufw 格式的固件升级包。');
     }
     if (length < 192 || length > maxBytes) {
       throw const OtaException('升级包为空、过小或超过 2 MiB，请检查文件。');
@@ -61,12 +75,6 @@ class FirmwarePackage {
       onlineMinimum,
     );
   }
-
-  /// A filename is a hint for the post-reboot check, never a device reading.
-  String? get versionHint => RegExp(
-    r'^rider-core-temp-(?:v[0-9]+-)?([0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?)\.ufw$',
-    caseSensitive: false,
-  ).firstMatch(name)?.group(1);
 }
 
 abstract interface class FirmwareSource {

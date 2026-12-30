@@ -51,14 +51,64 @@ class CsvExporter {
   }
 
   String buildHistoryCsv(List<HistorySample> samples) {
+    const diagnostics = [
+      'M601采样序号',
+      'M601原始温度（℃）',
+      '原始有效',
+      '驱动状态',
+      '接触温度（℃）',
+      '接触有效',
+      '滤波状态',
+      '佩戴状态',
+      '数据新鲜度',
+      '皮温有效',
+      '核心有效',
+      '模型状态',
+      '连续有效观测（秒）',
+      '短断流恢复预热',
+      '最近中断原因',
+      '心率状态',
+      '已完成心率分钟观测',
+      '核心估值采用心率',
+      '区间采样失败次数',
+      '区间CRC重试次数',
+      '区间最近错误阶段',
+    ];
     final buf = StringBuffer(
-      '记录序号,连续段,段内时间（秒）,开机时间（秒）,皮温（℃）,核心温度（℃）,心率（次/分）,电量（%）,充电状态,按键\n',
-    );
+      '记录序号,连续段,段内时间（秒）,开机时间（秒）,皮温（℃）,核心温度（℃）,心率（次/分）,电量（%）,充电状态,按键,日志版本,',
+    )..writeln(diagnostics.join(','));
     for (final s in samples) {
+      final d = s.diagnostics;
+      final fields = d == null
+          ? List.filled(diagnostics.length, '')
+          : [
+              d.sequence,
+              _centi(d.rawCenti),
+              d.rawCenti == null ? 0 : 1,
+              d.driver,
+              _centi(d.contactCenti),
+              d.contactCenti == null ? 0 : 1,
+              d.filter,
+              d.wear,
+              d.freshness,
+              s.skinCenti == null ? 0 : 1,
+              s.coreCenti == null ? 0 : 1,
+              d.model,
+              d.historySeconds,
+              d.resume ? 1 : 0,
+              d.reset,
+              d.hrState,
+              d.hrObserved ? 1 : 0,
+              d.hrUsed ? 1 : 0,
+              d.failures,
+              d.crcRetries,
+              d.lastError,
+            ];
       buf.writeln(
         '${s.sequence},${s.segment},${s.elapsedSeconds},${s.uptimeSeconds ?? ''},'
         '${_centi(s.skinCenti)},${_centi(s.coreCenti)},${s.bpm ?? ''},'
-        '${s.batteryPercent},${s.chargeState},${s.keyPressed ? 1 : 0}',
+        '${s.batteryPercent},${s.chargeState},${s.keyPressed ? 1 : 0},'
+        '${d == null ? 'LOG1' : 'LOG2'},${fields.join(',')}',
       );
     }
     return buf.toString();

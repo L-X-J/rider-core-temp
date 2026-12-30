@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="150" android:viewportHeight="150">
+    <!-- Map the 100-unit artwork to the central 72 dp of the adaptive icon. -->
+    <group android:translateX="25" android:translateY="25">
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="7.5"
+            android:pathData="M-0.75 105.67A56 56 0 0 1 31.77 29.05 M68.23 29.05A56 56 0 0 1 100.75 105.67" />
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="5.5"
+            android:pathData="M69.25 45.8L72.53 39.62M30.75 45.8L27.47 39.62M81.41 55.65L86.77 51.15M18.59 55.65L13.23 51.15M88.99 69.33L95.65 67.17M11.01 69.33L4.35 67.17" />
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="5.25"
+            android:strokeLineJoin="round"
+            android:pathData="M40.5 53.13V21.5a9.5 9.5 0 0 1 19 0V53.13a16 16 0 1 1 -19 0Z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M45.75 56.73V27.25a4.25 4.25 0 0 1 8.5 0V56.73a10.2 10.2 0 1 1 -8.5 0Z" />
+    </group>
+</vector>

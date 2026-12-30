@@ -15,7 +15,7 @@ void main() {
         skinFilteredC: 36.20,
         coreC: 37.00,
         protocolVersion: 2,
-        flags: 0x11,
+        flags: 0x15,
         sequence: 0x01020304,
         quality: 0x55,
         sensorStatus: 0x22,
@@ -26,7 +26,7 @@ void main() {
 
       final bd = ByteData.sublistView(Uint8List.fromList(frame));
       expect(frame[0], 2);
-      expect(frame[1], 0x11);
+      expect(frame[1], 0x15);
       expect(bd.getUint32(2, Endian.little), 0x01020304);
       expect(frame[32], 0x55);
       expect(frame[33], 0x22);
@@ -36,7 +36,7 @@ void main() {
       final sample = parser.parse(frame, timestamp: DateTime.utc(2026, 1, 1));
       expect(sample, isNotNull);
       expect(sample!.protocolVersion, 2);
-      expect(sample.flags, 0x11);
+      expect(sample.flags, 0x15);
       expect(sample.sequence, 0x01020304);
       expect(sample.sensorRaw, closeTo(36.50, 0.005));
       expect(sample.skinFiltered, closeTo(36.20, 0.005));
@@ -46,6 +46,24 @@ void main() {
       expect(sample.temperatureState, 0x33);
       expect(sample.coreState, 0x44);
       expect(sample.timestamp, DateTime.utc(2026, 1, 1));
+    });
+
+    test('v2 validity flags override leftover bytes on withdrawal', () {
+      final bytes = FrameParser.buildMockFrame(
+        sensorRawC: 33.55,
+        skinFilteredC: 33.70,
+        coreC: 37.12,
+        protocolVersion: 2,
+        flags: 0x03,
+      );
+      final held = parser.parse(bytes)!;
+      expect(held.sensorRaw, 33.55);
+      expect(held.skinFiltered, isNull);
+      expect(held.core, isNull);
+      bytes[1] = 0x80;
+      expect(parser.parse(bytes)!.hasAnyTemp, isFalse);
+      bytes[1] = 0x1f;
+      expect(parser.parse(bytes)!.core, 37.12);
     });
 
     test('0x7FFF sentinel becomes null (int16 32767)', () {
