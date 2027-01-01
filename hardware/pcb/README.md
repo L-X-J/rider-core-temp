@@ -1,6 +1,6 @@
 # PCB 选版与制造文件
 
-[硬件说明](../README.md) · [原理图规范](../SCHEMATIC_RULES.md) · [外壳选版](../enclosure/) · [板级脚位](../../apps/rider_core_temp/docs/BOARD_PINOUT.md)
+[硬件说明](../README.md) · [原理图规范](../SCHEMATIC_RULES.md) · [PCB 工程设计与评审规范](../PCB_RULES.md) · [外壳选版](../enclosure/) · [板级脚位](../../apps/rider_core_temp/docs/BOARD_PINOUT.md)
 
 按板底丝印辨认版本。**同一块板的 Gerber、钢网、SMT BOM 和 CPL 必须来自同版目录。** 板号和固件配置名分别演进。
 
