@@ -75,6 +75,13 @@ static void expire(uint32_t now)
     }
 }
 
+/* A physical press must never grant both an export and a link trace. */
+int rider_history_active(uint32_t now)
+{
+    expire(now);
+    return transfer.owner != 0;
+}
+
 int rider_history_write(uint16_t peer, const uint8_t *cmd, uint16_t len,
                         uint32_t now, uint32_t keys, uint16_t mtu)
 {

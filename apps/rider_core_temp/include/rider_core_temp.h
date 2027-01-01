@@ -316,7 +316,7 @@ int bt_comm_ble_hci_event_handler(struct bt_event *bt);
 #define RIDER_CORE_TEMP_NAME "OCBT-T1"
 #define RIDER_CORE_TEMP_MANUFACTURER "ICXL"
 #define RIDER_CORE_TEMP_MODEL RIDER_CORE_TEMP_NAME
-#define RIDER_CORE_TEMP_FIRMWARE_VERSION "0.6.4"
+#define RIDER_CORE_TEMP_FIRMWARE_VERSION "0.6.5"
 
 /* Set only for an inspected board with a matching factory VM record. */
 uint8_t rider_v004_registered(void);

@@ -23,7 +23,7 @@
 | 没有胸带，先看看 App | 运行下方的[离线演示](#离线演示)，查看温度表盘和曲线 |
 | 已有设备，连接或导出 | 搜索 `OCBT-T1`，查看 [App 操作说明](mobile/README.md) 和 [DURA 心率接入](apps/rider_core_temp/docs/BLE_PROTOCOL.md#dura-心率接入) |
 | 自制一台 | 先读[PCB 版本与物料对照](hardware/pcb/)，再选[结构资料](hardware/enclosure/)，最后核对[固件配置](apps/rider_core_temp/README.md#v004-固件) |
-| 开发固件或接入其他设备 | [固件源码](apps/rider_core_temp/) · [GATT 与数据帧](apps/rider_core_temp/docs/BLE_PROTOCOL.md) · [算法与验证](docs/algorithm.md) · [调试串口](apps/rider_core_temp/DEBUG.md) |
+| 开发固件或接入其他设备 | [固件源码](apps/rider_core_temp/) · [GATT 与数据帧](apps/rider_core_temp/docs/BLE_PROTOCOL.md) · [算法与验证](docs/algorithm.md) · [调试串口](apps/rider_core_temp/DEBUG.md) · [无串口链路诊断](apps/rider_core_temp/DEBUG.md#无串口链路诊断) |
 
 ## 离线演示
 

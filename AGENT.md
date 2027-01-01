@@ -58,6 +58,8 @@ Rider 的两条 Peripheral 链路共享静态 GATT profile，各自管理订阅�
 
 Rider CoreTemp 的电源手势由 `apps/rider_core_temp/modules/power/rider_power_key.c` 管理。穿戴板使用 PA1 低有效电源键和 `wk_param.port[1]` 下降沿唤醒，电源提示优先使用 PA7 红灯。片内充电板由板级驱动统一处理充电事件，诊断、按键和 GATT 通过 `rider_board_charge_state()` 读取同一状态。插线后 10 秒内短按五次可请求 USB 烧录。应用确认与 BLE OTA 互斥并停止运行后，由板级适配调用杰理 ROM 下载入口。插线时 PA7、PA8 显示充电状态，电源提示期间 PA8 熄灭。未插线时 PA7 显示 BLE 状态，PA8 独立显示温度。旧 DevKit 的 PB3/PB5 映射仅用于旧板。板级引脚以 `board_ac632n_rider_cfg.h` 为准，PB7 的 M601 1-Wire 和 PA0 的 UART0 TX 保持独占。
 
+Rider 的可选逐连接诊断由 `modules/bt/rider_link_trace.c` 管理。GATT 回调提供另一连接的实际订阅、读取、提交结果与指示完成事件。诊断按键确认与历史导出互斥，只在 RAM 内短时保留。Mac 工具 `tools/rider_link_trace.swift` 仅消费私有诊断协议，不写心率或更改测量门控。
+
 Rider 循环日志由 `modules/log` 管理采样、位编码和扇区恢复，`board/bd19/rider_log_flash.c` 负责 SDK 分区校验和 Flash IO。只记录与 BLE 相同发布条件下的核心估值。`modules/bt/rider_history.c` 负责按键确认、快照和分页。Flutter 的 `ble/history_reader.dart` 校验和还原数据，`export/csv_exporter.dart` 负责文件和分享，实时曲线与设备历史分别导出。
 
 Rider 配套 App 的 [`lib/ota`](mobile/lib/ota/) 将固件来源和升级会话分开。`LocalFirmwareSource` 负责应用内选择，`FirmwareFiles` 与 `FirmwareImport` 负责系统打开文件。`OnlineFirmwareSource` 只接收 GitHub Release 核验过的 UFW。三条路径均通过 `FirmwarePackage` 和 `FirmwarePolicy` 校验，文件导入只进入核对页，用户确认后才能升级。研发阶段所有 App 包均允许未登记或缺少 `2131` 的设备参与升级，普通镜像只读板型登记。若 `2131` 明确报告旧板、登记模式、分区异常或未知状态则停止升级。对外按型号命名和校验固件，OCBT-T1 兼容旧 v004 包及广播 `ICXL-RTemp`、型号为 `CoreTemp-Rider` 的旧设备。跨 0.5.0 分区必须有线迁移。`BleController` 复核连接、型号、版本、可用的兼容状态和电量，暂停采集并释放连接，再由 Android 和 iOS 的 `RiderOta` 接入杰理 SDK。日常连接只发现 AE00，确认升级后才订阅 AE02。iOS 通过 SDK 代理接收进度，原生层按原设备标识匹配引导程序。传输前失败可恢复原连接，重试需要再次确认。中断恢复仅允许原设备使用上次确认并缓存的同一包，须再次确认、匹配升级广播并核实单备份强制升级状态。升级与日志导出互斥，SDK 报告完成后再从原设备读取 `2A26` 核对版本。移动端样式以 [DESIGN.md](DESIGN.md) 和 [统一 Token](mobile/lib/theme/app_theme.dart) 为准。

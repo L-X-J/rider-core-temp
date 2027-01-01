@@ -46,6 +46,16 @@ static void assert_no_core(rider_temperature_snapshot_t snapshot)
     assert(snapshot.core_source_sequence == 0);
 }
 
+/* Exercise the same publication gate as LOG2 and the 2101 read/notify paths. */
+static void assert_core_bytes(const rider_temperature_snapshot_t *snapshot,
+                              const uint8_t *expected, unsigned size)
+{
+    uint8_t frame[RIDER_TEMP_CODEC_CORE_FRAME_MAX];
+    unsigned n = rider_encode_core_temperature_frame(
+        frame, sizeof(frame), rider_core_frame_value(snapshot), snapshot);
+    assert(n == size && !memcmp(frame, expected, n));
+}
+
 static void dump_frame(const char *label, const char *uuid, const uint8_t *p, unsigned n)
 {
     printf("%s %s", label, uuid);
@@ -64,11 +74,12 @@ static void check_frames(const char *label, unsigned valid_skin, unsigned valid_
     unsigned n = rider_encode_core_temperature_frame(data, sizeof(data), core, &s);
     assert(n == (valid_skin ? 7 : 5) && data[0] == (valid_skin ? 0x15 : 0x14));
     assert(data[1] == (uint8_t)core && data[2] == (uint8_t)(core >> 8));
-    assert((data[n - 2] & 0xf0) == 0x20 && data[n - 1] == 140);
+    /* This ride uses constant HR for >15 s, lowering Good to Fair. */
+    assert(data[n - 2] == (valid_skin ? 0x22 : 0x20) && data[n - 1] == 140);
     if (valid_skin) {
         assert((data[3] | (data[4] << 8)) == s.skin_temperature_centi);
     } else {
-        assert(core == 0x7fff && data[3] == 0x20);
+        assert(core == 0x7fff);
     }
     dump_frame(label, "2101", data, n);
     n = rider_encode_standard_temperature_frame(data, sizeof(data), valid_core, core);
@@ -132,6 +143,9 @@ static void test_ride_recovery(void)
     assert(s.sensor_valid && s.sensor_temperature_centi == 2300);
     assert(s.driver_status == RIDER_TEMP_STATUS_OK && s.sensor_status == RIDER_TEMP_STATUS_NOT_WORN);
     assert(!s.skin_valid && !s.contact_valid);
+    rider_heart_rate_release(1);
+    s = read_snapshot();
+    assert_core_bytes(&s, (uint8_t[]){0x04, 0xff, 0x7f, 0x10}, 4);
 }
 
 int main(void)
@@ -147,8 +161,8 @@ int main(void)
     s = read_snapshot();
     assert(s.skin_valid && s.skin_temperature_centi == 3600);
     assert_no_core(s);
-    assert(rider_encode_core_temperature_frame(frame, sizeof(frame), s.core_temperature_centi, &s) == 6);
-    assert(frame[0] == 0x05 && frame[1] == 0xff && frame[2] == 0x7f);
+    const uint8_t skin_only[] = {0x05, 0xff, 0x7f, 0x10, 0x0e, 0x13};
+    assert_core_bytes(&s, skin_only, sizeof(skin_only));
 
     feed(3600, 140, 0);
     /* More sample callbacks cannot replace one real minute of observations. */
@@ -162,6 +176,7 @@ int main(void)
     s = read_snapshot();
     assert_no_core(s);
     assert(s.heart_rate_valid && s.core_history_seconds == 599);
+    assert_core_bytes(&s, (uint8_t[]){0x15, 0xff, 0x7f, 0x10, 0x0e, 0x22, 140}, 7);
     /* Sustained 140 BPM, T0=37.1/P0=.01 -> 37.631384°C at minute ten. */
     feed(3600, 180, 1000);
     s = read_snapshot();
@@ -169,6 +184,7 @@ int main(void)
     assert(s.heart_rate_used && !s.core_estimate_verified);
     assert(s.model_version == 2 && s.model_mode == RIDER_CORE_MODEL_SKIN_AND_HR);
     assert(s.core_temperature_centi == 3763 && s.core_history_seconds == 600);
+    assert_core_bytes(&s, (uint8_t[]){0x15, 0xb3, 0x0e, 0x10, 0x0e, 0x23, 180}, 7);
     assert(s.core_source_sequence == sequence);
     assert(rider_encode_debug_snapshot_frame(frame, sizeof(frame), &s,
                                              s.core_temperature_centi, NULL) == 41);
@@ -194,16 +210,20 @@ int main(void)
     s = read_snapshot();
     assert_no_core(s);
     assert(s.skin_valid && s.heart_rate_state == RIDER_HR_UNAVAILABLE);
+    assert_core_bytes(&s, skin_only, sizeof(skin_only));
     assert(rider_heart_rate_update(1, 140));
     s = read_snapshot();
     assert_no_core(s);
     assert(s.heart_rate_valid);
+    assert_core_bytes(&s, (uint8_t[]){0x15, 0xff, 0x7f, 0x10, 0x0e, 0x23, 140}, 7);
     feed(3600, 140, 0);
     run(59, 140);
     assert(read_snapshot().resume_warmup && read_snapshot().core_history_seconds == 59);
     assert_no_core(read_snapshot());
     run(1, 140);
-    assert(read_snapshot().core_temperature_centi == 3774); /* posterior kept, new observation */
+    s = read_snapshot();
+    assert(s.core_temperature_centi == 3774); /* posterior kept, new observation */
+    assert_core_bytes(&s, (uint8_t[]){0x15, 0xbe, 0x0e, 0x10, 0x0e, 0x22, 140}, 7);
 
     /* At exactly 10 seconds the signal is fresh. One ms later even a GATT
      * read ahead of the sensor task must hide the core and preserve skin. */
@@ -213,6 +233,7 @@ int main(void)
     s = read_snapshot();
     assert_no_core(s);
     assert(s.skin_valid && s.heart_rate_state == RIDER_HR_STALE);
+    assert_core_bytes(&s, skin_only, sizeof(skin_only));
     assert(rider_heart_rate_update(1, 140));
     assert_no_core(read_snapshot());
     feed(3600, 140, 0);
@@ -233,6 +254,7 @@ int main(void)
     s = read_snapshot();
     assert_no_core(s);
     assert(!s.skin_valid && s.heart_rate_valid);
+    assert_core_bytes(&s, (uint8_t[]){0x14, 0xff, 0x7f, 0x20, 140}, 5);
     run(90, 140);
     assert_no_core(read_snapshot());
     rider_estimator_tick(sequence);

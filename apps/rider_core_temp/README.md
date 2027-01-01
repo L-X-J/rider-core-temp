@@ -19,7 +19,7 @@ apps/rider_core_temp/
   app_main.c                         应用入口和系统事件转发
   version.c                          版本段兼容入口
   include/                           产品类型、配置和 GATT 句柄
-  modules/bt/                        BLE 生命周期、GATT profile 和温度字节编码
+  modules/bt/                        BLE 生命周期、GATT profile、温度字节编码和短时链路诊断
   modules/diag/                      AC632N 板载 LED/按键诊断
   modules/power/                     电源键与指示灯状态机
   modules/log/                       5 秒采样、定长编码和 Flash 循环存储
@@ -174,6 +174,7 @@ profile 使用 `include/core_temp_profile.h` 中的静态 ATT 数据，所有多
 | Device Information / Model Number | `0x180A` / `0x2A24` | Read | `0x0021` | - |
 | Device Information / Firmware Revision | `0x180A` / `0x2A26` | Read | `0x0023` | - |
 | [升级兼容性](docs/BLE_PROTOCOL.md#升级兼容性) | `2130` / `2131`（完整私有 UUID） | Read | `0x0033` | - |
+| [可选链路诊断](docs/BLE_PROTOCOL.md#逐连接诊断) | `2140` / `2141`（完整私有 UUID） | Read, Write | `0x0036` | - |
 | Rider Debug Snapshot Service | `00002110-5B1E-4347-B07C-97B514DAE121` | service | - | - |
 | Rider Debug Snapshot | `00002111-5B1E-4347-B07C-97B514DAE121` | Read, Notify | `0x0026` | `0x0027` |
 
@@ -212,7 +213,7 @@ profile 使用 `include/core_temp_profile.h` 中的静态 ATT 数据，所有多
 
 ### 设备循环日志
 
-固件 0.6.4 每 5 秒写 LOG2，未连接手机也会记录。除皮温、已发布核心估值、心率、电量、充电和按键外，分开保存 M601 未滤波值、驱动状态、接触温度、佩戴判定、新鲜度、预热进度、心率参与和区间错误。关机有待记按键时补一条。无效温度留空。[App 1.6.2+11](../../mobile/README.md#设备日志导出) 可导出 LOG1、LOG2 和混合快照。旧 App 不能读取新版协议。升级前先导出重要历史，避免环形覆盖。
+固件 0.6.5 每 5 秒写 LOG2，未连接手机也会记录。除皮温、已发布核心估值、心率、电量、充电和按键外，分开保存 M601 未滤波值、驱动状态、接触温度、佩戴判定、新鲜度、预热进度、心率参与和区间错误。关机有待记按键时补一条。无效温度留空。[App 1.6.2+11](../../mobile/README.md#设备日志导出) 可导出 LOG1、LOG2 和混合快照。旧 App 不能读取新版协议。升级前先导出重要历史，避免环形覆盖。
 
 AC6321A4 使用 512 KiB Flash。单备份打包配置将 VM 下限设为 72 KiB，保留 RCSP 升级所需的至少 68 KiB。独立 `RLOG` 为 64 KiB，当前打包范围为 `[0x6e000, 0x7e000)`。固件必须先从 SDK 取得同名分区并核对地址、长度和容量，检查失败时禁用日志。旧布局的 EXIF 和 BTIF 地址会变化，首次迁移要验证有线恢复、设备身份和升级兼容性，不能凭分区空间检查认定 OTA 已可用。
 
@@ -226,9 +227,11 @@ AC6321A4 使用 512 KiB Flash。单备份打包配置将 VM 下限设为 72 KiB�
 
 实机仍需验证认证、文件信息、分块 ACK、校验和重启。此前 [0.3.1-rc.1 升级 0.4.0 的实测](../../docs/build.md#ota-实机记录) 在 `0xE1` 查询文件偏移时超时。[0.5.0 的分区布局](../../docs/build.md#flash-分区) 有变化，从更早版本跨越此边界必须有线迁移。
 
-## 0.6.4 骑行核心温度估算
+## 0.6.5 骑行核心温度估算
 
-产品版本由 `include/rider_core_temp.h` 的 `RIDER_CORE_TEMP_FIRMWARE_VERSION` 定义。当前 Firmware Revision 为 `0.6.4`，诊断帧中的 `model_version` 为 `2`。保留 Core V2 的冷启动和心率门槛、原分区与调试帧长度。偏移 33 记录独立的采集状态，佩戴状态见偏移 34。
+产品版本由 `include/rider_core_temp.h` 的 `RIDER_CORE_TEMP_FIRMWARE_VERSION` 定义。当前 Firmware Revision 为 `0.6.5`，诊断帧中的 `model_version` 为 `2`。保留 Core V2 的冷启动和心率门槛、原分区与调试帧长度。偏移 33 记录独立的采集状态，佩戴状态见偏移 34。
+
+0.6.5 在控制点指示提交失败时继续尝试同连接的温度通知，避免推迟撤回。控制点应答保留重试优先级，HTS 仍等待同连接的指示完成。普通 v004 镜像追加[无串口链路诊断](DEBUG.md#无串口链路诊断)，默认不采集。设 `RIDER_LINK_TRACE_ENABLE=0` 可在编译时完全移除。原有特征、句柄、帧和 RLOG 格式不变。DURA 显示和 FIT 仍待实测。
 
 | 阶段 | 实际输出 |
 |---|---|

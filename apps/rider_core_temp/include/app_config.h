@@ -269,6 +269,15 @@
 
 #include "board_config.h"
 
+/* Only regular v004 images expose the opt-in diagnostic endpoint. */
+#ifndef RIDER_LINK_TRACE_ENABLE
+#if defined(RIDER_BOARD_V004) && RIDER_BOARD_V004 && !defined(RIDER_FACTORY_V004)
+#define RIDER_LINK_TRACE_ENABLE 1
+#else
+#define RIDER_LINK_TRACE_ENABLE 0
+#endif
+#endif
+
 /* board_config.h supplies the physical defaults; Rider owns the final
  * product overrides so PB7 cannot be claimed by a demo peripheral and the
  * 1-Wire microsecond timing is never interrupted by low power entry. */

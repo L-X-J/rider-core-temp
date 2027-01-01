@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "rider_temp_codec.h"
 
@@ -85,6 +86,32 @@ static void test_core_frame_keeps_skin_during_core_warmup(void)
                                                &snapshot) == 6);
     assert(frame[1] == 0xff && frame[2] == 0x7f);
     assert(frame[3] == 0x7a && frame[4] == 0x0d);
+}
+
+/* LOG2 gives the three values, not the quality byte. Exercise both grades
+ * explicitly. A shorter packet must not include stale skin or an HSI byte. */
+static void test_core_ready_and_skin_withdrawal(void)
+{
+    rider_temperature_snapshot_t s = {
+        .skin_valid = 1, .data_freshness = RIDER_TEMP_FRESHNESS_FRESH,
+        .skin_temperature_centi = 3481, .quality = RIDER_TEMP_QUALITY_GOOD,
+        .heart_rate_valid = 1, .heart_rate = 76, .heart_rate_used = 1,
+    };
+    uint8_t frame[RIDER_TEMP_CODEC_CORE_FRAME_MAX];
+    uint8_t expected[] = {0x15, 0x7a, 0x0e, 0x99, 0x0d, 0x23, 0x4c};
+    const uint8_t withdrawn[] = {0x14, 0xff, 0x7f, 0x20, 0x4c};
+
+    assert(!rider_encode_core_temperature_frame(frame, sizeof(expected) - 1, 3706, &s));
+    assert(rider_encode_core_temperature_frame(frame, sizeof(frame), 3706, &s) == sizeof(expected));
+    assert(!memcmp(frame, expected, sizeof(expected)));
+    s.quality = RIDER_TEMP_QUALITY_FAIR;
+    expected[5] = 0x22;
+    assert(rider_encode_core_temperature_frame(frame, sizeof(frame), 3706, &s) == sizeof(expected));
+    assert(!memcmp(frame, expected, sizeof(expected)));
+
+    s.data_freshness = RIDER_TEMP_FRESHNESS_STALE;
+    assert(rider_encode_core_temperature_frame(frame, sizeof(frame), 3706, &s) == sizeof(withdrawn));
+    assert(!memcmp(frame, withdrawn, sizeof(withdrawn)));
 }
 
 /** Verify HTS uses a centi-degree mantissa and -2 exponent. */
@@ -196,6 +223,7 @@ int main(void)
     test_core_frame_keeps_centi_degree_precision();
     test_core_frame_reports_received_heart_rate();
     test_core_frame_keeps_skin_during_core_warmup();
+    test_core_ready_and_skin_withdrawal();
     test_standard_frame_uses_exponent_minus_two();
     test_debug_frame_has_stable_offsets();
     test_debug_frame_uses_unavailable_sentinel();
