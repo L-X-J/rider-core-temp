@@ -1,0 +1,791 @@
+{
+  "hashes": {
+    "comps.json": "81fc49124b72015fef7caeccd17f87adbbce516aedd0621d8c2e80e899b5b29c",
+    "lines.json": "632d67f256159a57306109a3ff0e3c2051bb898640f37e309f80e0c4d409812b",
+    "vias.json": "9a93809e957ad873a57310db2ca9aa68ef6bb4f05af3ef3d584c75ae053df78c",
+    "pcb.json": "f3abd11ee081078aa83eeb35d4b765b0a113bbc7449797bff4819c24739785f5",
+    "sch007.json": "f01a38da30fee1e1c68b864224c2fd2b0233f0e6130ceb160add238aea4ef771",
+    "bom.csv": "ae1c745626dc471a8d9691baf97661019c8381af3913399c4540f582d7a04042",
+    "cpl.csv": "860cfa7411d827db9828f7420b8959ba0c1389e63317c3cbcd65a409577837d2",
+    "ref.ipc": "a56b4f8be318c2195dc405d28aa9c98c1a640afa38c1f6b420b88fd7eced58ff",
+    "live/Drill_PTH_Through.DRL": "1d893d013b94e7a760e8af0b51bb61e3b85b244f8bdb76911a3a9a06ec45153f",
+    "live/Drill_PTH_Through_Via.DRL": "66254b628a7a4c81e293dfe3b9329a2fe26d64a0519d13405abf4b32495e5bb8",
+    "live/FlyingProbeTesting.json": "72af0c1bda714702d0f837ad4a48bb8750256b9e4c3d4c0a96b4da1223550e8a",
+    "live/Gerber_BoardOutlineLayer.GKO": "6a63a616bc0013b43646282f7551929b822d812b36a3dc798b4cf1da10cd3ec1",
+    "live/Gerber_BottomAssemblyLayer.GBA": "2630c28ce2e5398695ff314e112773d10ac277cbdbcd4821516b15a85a88c585",
+    "live/Gerber_BottomLayer.GBL": "42b696ba603383d9652ffd15f5335e4ec19f6c7f168358adfb0533531c51e7c4",
+    "live/Gerber_BottomPasteMaskLayer.GBP": "05c20ac3f45610d52656cfc7723b6acc6937c35784f3f98de9d265d510f02b90",
+    "live/Gerber_BottomSilkscreenLayer.GBO": "b72b9a21a841980c38dbea465b26c4c5b9bc3986f774567d4a2e2fd7c822d54f",
+    "live/Gerber_BottomSolderMaskLayer.GBS": "cc2dc6fb86d3922ae215e1bec1fa84353078b5e337a1264946849b8a3c3d58ff",
+    "live/Gerber_DocumentLayer.GDL": "c8001ff53bc709c15630626c551857e53576397eac1b9056ee81adca4a007fa2",
+    "live/Gerber_DrillDrawingLayer.GDD": "64b04a94c553607dd29fe44def70d47f4f5e37d69c4367d9721a9e4ddd2cda27",
+    "live/Gerber_InnerLayer1.G1": "d15839b74917a004268d8405a7372e83c07be8a864e2d1e518f7b437dab234bf",
+    "live/Gerber_InnerLayer2.G2": "5dcef3ed7cd03ae29b39eb6563e880955f9a7473a7cbacdd491730a3a625c4d5",
+    "live/Gerber_TopAssemblyLayer.GTA": "fc43998e707a68c314714104928cabf9ca040937e480090455cde7f11de8d306",
+    "live/Gerber_TopLayer.GTL": "7d6a1df77f313a2b0c897f5f97913eca15c7a1bab3f1b52c6ce3990009f93d8e",
+    "live/Gerber_TopPasteMaskLayer.GTP": "d6231b562c01d7756a05273faf01d03758f5f2f292d169bf0d94796ace944f90",
+    "live/Gerber_TopSilkscreenLayer.GTO": "9ef84df368dc96a8cf381520c2fd96fefcb2e77d3e0b0ba07be684dcf1976bb7",
+    "live/Gerber_TopSolderMaskLayer.GTS": "4a31cbdbb297f10faeccc905e6d6204918ed443d8e3aa18e9bed8cee26e07113"
+  },
+  "bom": {
+    "lines": 21,
+    "population": 25,
+    "missing": [],
+    "extra": [],
+    "differences": []
+  },
+  "logical_pin_count": 115,
+  "ipc": {
+    "component_pins": 115,
+    "max_position_error_um": 0.6528828378827098,
+    "pin_aliases": {
+      "T1": "B1A12",
+      "T2": "A1B12"
+    }
+  },
+  "dnp": {
+    "C6": {
+      "in_bom": false,
+      "primitive_add_into_bom": false,
+      "pcb_flag": "no",
+      "schematic_flag": "no"
+    },
+    "C7": {
+      "in_bom": false,
+      "primitive_add_into_bom": false,
+      "pcb_flag": "no",
+      "schematic_flag": "no"
+    }
+  },
+  "cpl": {
+    "raw_count": 30,
+    "smt_count": 25,
+    "extra_non_smt": [
+      "C6",
+      "C7",
+      "J1",
+      "J3",
+      "J4"
+    ],
+    "missing_smt": [],
+    "side_counts": {
+      "T": 15,
+      "B": 10
+    },
+    "records": [
+      {
+        "designator": "U1",
+        "x_mm": 11.811,
+        "y_mm": 11.684,
+        "layer": "T",
+        "rotation_deg": 0.0,
+        "position_error_um": 0.0,
+        "reference_pad_error_um": 0.048374,
+        "old_v006": {
+          "x_mm": 11.811,
+          "y_mm": 11.684,
+          "layer": "Top",
+          "rotation_deg": 0.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "Y1",
+        "x_mm": 8.992,
+        "y_mm": 6.325,
+        "layer": "T",
+        "rotation_deg": 0.0,
+        "position_error_um": 0.565685,
+        "reference_pad_error_um": 0.627373,
+        "old_v006": {
+          "x_mm": 8.992,
+          "y_mm": 6.325,
+          "layer": "Top",
+          "rotation_deg": 0.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "SW1",
+        "x_mm": 21.488,
+        "y_mm": 17.475,
+        "layer": "T",
+        "rotation_deg": 0.0,
+        "position_error_um": 0.447214,
+        "reference_pad_error_um": 0.531097,
+        "old_v006": {
+          "x_mm": 12.065,
+          "y_mm": 16.002,
+          "layer": "Top",
+          "rotation_deg": 0.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "J3",
+        "x_mm": 15.799,
+        "y_mm": 17.348,
+        "layer": "T",
+        "rotation_deg": 0.0,
+        "position_error_um": 0.282843,
+        "reference_pad_error_um": 0.282518
+      },
+      {
+        "designator": "J4",
+        "x_mm": 13.589,
+        "y_mm": 8.585,
+        "layer": "B",
+        "rotation_deg": 90.0,
+        "position_error_um": 0.2,
+        "reference_pad_error_um": 0.2
+      },
+      {
+        "designator": "C6",
+        "x_mm": 5.842,
+        "y_mm": 9.867,
+        "layer": "T",
+        "rotation_deg": 90.0,
+        "position_error_um": 0.116,
+        "reference_pad_error_um": 0.232
+      },
+      {
+        "designator": "ANT1",
+        "x_mm": 2.667,
+        "y_mm": 10.287,
+        "layer": "T",
+        "rotation_deg": 180.0,
+        "position_error_um": 0.0,
+        "reference_pad_error_um": 0.102,
+        "old_v006": {
+          "x_mm": 2.667,
+          "y_mm": 10.287,
+          "layer": "Top",
+          "rotation_deg": 180.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "C7",
+        "x_mm": 8.636,
+        "y_mm": 9.867,
+        "layer": "T",
+        "rotation_deg": 90.0,
+        "position_error_um": 0.116,
+        "reference_pad_error_um": 0.232
+      },
+      {
+        "designator": "C12",
+        "x_mm": 9.754,
+        "y_mm": 12.675,
+        "layer": "B",
+        "rotation_deg": 0.0,
+        "position_error_um": 0.565685,
+        "reference_pad_error_um": 0.627898,
+        "old_v006": {
+          "x_mm": 9.754,
+          "y_mm": 11.862,
+          "layer": "Bottom",
+          "rotation_deg": 90.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "J1",
+        "x_mm": 10.922,
+        "y_mm": 17.196,
+        "layer": "T",
+        "rotation_deg": 0.0,
+        "position_error_um": 0.2,
+        "reference_pad_error_um": 0.2
+      },
+      {
+        "designator": "C1",
+        "x_mm": 7.391,
+        "y_mm": 12.421,
+        "layer": "T",
+        "rotation_deg": 180.0,
+        "position_error_um": 0.565685,
+        "reference_pad_error_um": 0.582903,
+        "old_v006": {
+          "x_mm": 7.62,
+          "y_mm": 16.51,
+          "layer": "Top",
+          "rotation_deg": 180.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "C2",
+        "x_mm": 9.652,
+        "y_mm": 10.668,
+        "layer": "B",
+        "rotation_deg": 0.0,
+        "position_error_um": 0.0,
+        "reference_pad_error_um": 0.024,
+        "old_v006": {
+          "x_mm": 7.341,
+          "y_mm": 14.046,
+          "layer": "Bottom",
+          "rotation_deg": 180.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "C3",
+        "x_mm": 6.706,
+        "y_mm": 11.786,
+        "layer": "B",
+        "rotation_deg": 90.0,
+        "position_error_um": 0.565685,
+        "reference_pad_error_um": 0.582903,
+        "old_v006": {
+          "x_mm": 6.96,
+          "y_mm": 12.192,
+          "layer": "Top",
+          "rotation_deg": 180.0
+        },
+        "changed_side": true
+      },
+      {
+        "designator": "C4",
+        "x_mm": 6.579,
+        "y_mm": 17.221,
+        "layer": "B",
+        "rotation_deg": 180.0,
+        "position_error_um": 0.447214,
+        "reference_pad_error_um": 0.449003,
+        "old_v006": {
+          "x_mm": 19.787,
+          "y_mm": 10.566,
+          "layer": "Bottom",
+          "rotation_deg": 90.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "C5",
+        "x_mm": 5.69,
+        "y_mm": 15.062,
+        "layer": "B",
+        "rotation_deg": 90.0,
+        "position_error_um": 0.447214,
+        "reference_pad_error_um": 0.437008,
+        "old_v006": {
+          "x_mm": 4.75,
+          "y_mm": 15.062,
+          "layer": "Top",
+          "rotation_deg": 90.0
+        },
+        "changed_side": true
+      },
+      {
+        "designator": "C9",
+        "x_mm": 19.38,
+        "y_mm": 17.196,
+        "layer": "B",
+        "rotation_deg": 0.0,
+        "position_error_um": 0.282843,
+        "reference_pad_error_um": 0.266413,
+        "old_v006": {
+          "x_mm": 9.779,
+          "y_mm": 8.382,
+          "layer": "Bottom",
+          "rotation_deg": 0.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "C13",
+        "x_mm": 5.613,
+        "y_mm": 14.732,
+        "layer": "T",
+        "rotation_deg": 180.0,
+        "position_error_um": 0.4,
+        "reference_pad_error_um": 0.424,
+        "old_v006": {
+          "x_mm": 6.96,
+          "y_mm": 12.192,
+          "layer": "Bottom",
+          "rotation_deg": 180.0
+        },
+        "changed_side": true
+      },
+      {
+        "designator": "D1",
+        "x_mm": 15.824,
+        "y_mm": 3.861,
+        "layer": "T",
+        "rotation_deg": 180.0,
+        "position_error_um": 0.282843,
+        "reference_pad_error_um": 0.172813,
+        "old_v006": {
+          "x_mm": 16.383,
+          "y_mm": 16.637,
+          "layer": "Top",
+          "rotation_deg": 0.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "D2",
+        "x_mm": 7.391,
+        "y_mm": 3.861,
+        "layer": "T",
+        "rotation_deg": 0.0,
+        "position_error_um": 0.447214,
+        "reference_pad_error_um": 0.520377,
+        "old_v006": {
+          "x_mm": 19.253,
+          "y_mm": 16.637,
+          "layer": "Top",
+          "rotation_deg": 0.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "D3",
+        "x_mm": 16.51,
+        "y_mm": 9.855,
+        "layer": "B",
+        "rotation_deg": 270.0,
+        "position_error_um": 0.2,
+        "reference_pad_error_um": 0.18659,
+        "old_v006": {
+          "x_mm": 16.942,
+          "y_mm": 10.897,
+          "layer": "Bottom",
+          "rotation_deg": 180.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "D4",
+        "x_mm": 21.793,
+        "y_mm": 10.033,
+        "layer": "B",
+        "rotation_deg": 0.0,
+        "position_error_um": 0.2,
+        "reference_pad_error_um": 0.214,
+        "old_v006": {
+          "x_mm": 18.918,
+          "y_mm": 13.691,
+          "layer": "Bottom",
+          "rotation_deg": 90.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "J2",
+        "x_mm": 21.014,
+        "y_mm": 10.033,
+        "layer": "T",
+        "rotation_deg": 90.0,
+        "position_error_um": 0.072,
+        "reference_pad_error_um": 0.473916,
+        "old_v006": {
+          "x_mm": 18.072,
+          "y_mm": 11.024,
+          "layer": "Top",
+          "rotation_deg": 90.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "L2",
+        "x_mm": 8.179,
+        "y_mm": 14.351,
+        "layer": "T",
+        "rotation_deg": 180.0,
+        "position_error_um": 0.2,
+        "reference_pad_error_um": 0.227,
+        "old_v006": {
+          "x_mm": 7.29,
+          "y_mm": 13.995,
+          "layer": "Top",
+          "rotation_deg": 180.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "R1",
+        "x_mm": 13.056,
+        "y_mm": 3.861,
+        "layer": "T",
+        "rotation_deg": 0.0,
+        "position_error_um": 0.447214,
+        "reference_pad_error_um": 0.309348,
+        "old_v006": {
+          "x_mm": 16.129,
+          "y_mm": 16.662,
+          "layer": "Bottom",
+          "rotation_deg": 0.0
+        },
+        "changed_side": true
+      },
+      {
+        "designator": "R2",
+        "x_mm": 10.16,
+        "y_mm": 3.861,
+        "layer": "T",
+        "rotation_deg": 180.0,
+        "position_error_um": 0.2,
+        "reference_pad_error_um": 0.415326,
+        "old_v006": {
+          "x_mm": 18.898,
+          "y_mm": 16.662,
+          "layer": "Bottom",
+          "rotation_deg": 0.0
+        },
+        "changed_side": true
+      },
+      {
+        "designator": "R3",
+        "x_mm": 16.662,
+        "y_mm": 16.027,
+        "layer": "B",
+        "rotation_deg": 180.0,
+        "position_error_um": 0.565685,
+        "reference_pad_error_um": 0.464431,
+        "old_v006": {
+          "x_mm": 14.275,
+          "y_mm": 8.001,
+          "layer": "Bottom",
+          "rotation_deg": 0.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "R5",
+        "x_mm": 16.993,
+        "y_mm": 7.163,
+        "layer": "T",
+        "rotation_deg": 270.0,
+        "position_error_um": 0.447214,
+        "reference_pad_error_um": 0.554487,
+        "old_v006": {
+          "x_mm": 14.122,
+          "y_mm": 8.331,
+          "layer": "Top",
+          "rotation_deg": 180.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "R6",
+        "x_mm": 17.247,
+        "y_mm": 12.929,
+        "layer": "T",
+        "rotation_deg": 90.0,
+        "position_error_um": 0.565685,
+        "reference_pad_error_um": 0.454594,
+        "old_v006": {
+          "x_mm": 14.529,
+          "y_mm": 14.859,
+          "layer": "Bottom",
+          "rotation_deg": 0.0
+        },
+        "changed_side": true
+      },
+      {
+        "designator": "R10",
+        "x_mm": 7.239,
+        "y_mm": 10.287,
+        "layer": "T",
+        "rotation_deg": 0.0,
+        "position_error_um": 0.0,
+        "reference_pad_error_um": 0.184,
+        "old_v006": {
+          "x_mm": 7.239,
+          "y_mm": 10.287,
+          "layer": "Top",
+          "rotation_deg": 0.0
+        },
+        "changed_side": false
+      },
+      {
+        "designator": "R11",
+        "x_mm": 15.367,
+        "y_mm": 14.173,
+        "layer": "B",
+        "rotation_deg": 90.0,
+        "position_error_um": 0.2,
+        "reference_pad_error_um": 0.164,
+        "old_v006": {
+          "x_mm": 14.224,
+          "y_mm": 9.906,
+          "layer": "Bottom",
+          "rotation_deg": 90.0
+        },
+        "changed_side": false
+      }
+    ]
+  },
+  "polarity_pins": [
+    {
+      "pin": "ANT1_1",
+      "side": "T",
+      "net": "$1N92",
+      "x_mm": 4.245102,
+      "y_mm": 10.287
+    },
+    {
+      "pin": "ANT1_2",
+      "side": "T",
+      "net": "NET_1",
+      "x_mm": 1.088898,
+      "y_mm": 10.287
+    },
+    {
+      "pin": "D1_1",
+      "side": "T",
+      "net": "RED_A",
+      "x_mm": 15.074087,
+      "y_mm": 3.860851
+    },
+    {
+      "pin": "D1_2",
+      "side": "T",
+      "net": "GND",
+      "x_mm": 16.574211,
+      "y_mm": 3.860851
+    },
+    {
+      "pin": "D2_1",
+      "side": "T",
+      "net": "GND",
+      "x_mm": 6.642405,
+      "y_mm": 3.860673
+    },
+    {
+      "pin": "D2_2",
+      "side": "T",
+      "net": "BLUE_A",
+      "x_mm": 8.140395,
+      "y_mm": 3.860927
+    },
+    {
+      "pin": "D3_1",
+      "side": "B",
+      "net": "USB_DP",
+      "x_mm": 17.659096,
+      "y_mm": 10.80516
+    },
+    {
+      "pin": "D3_2",
+      "side": "B",
+      "net": "GND",
+      "x_mm": 17.659096,
+      "y_mm": 9.8552
+    },
+    {
+      "pin": "D3_3",
+      "side": "B",
+      "net": "USB_DM",
+      "x_mm": 17.659096,
+      "y_mm": 8.90524
+    },
+    {
+      "pin": "D3_4",
+      "side": "B",
+      "net": "USB_DM",
+      "x_mm": 15.360904,
+      "y_mm": 8.90524
+    },
+    {
+      "pin": "D3_5",
+      "side": "B",
+      "net": "USB_5V",
+      "x_mm": 15.360904,
+      "y_mm": 9.8552
+    },
+    {
+      "pin": "D3_6",
+      "side": "B",
+      "net": "USB_DP",
+      "x_mm": 15.360904,
+      "y_mm": 10.80516
+    },
+    {
+      "pin": "D4_1",
+      "side": "B",
+      "net": "USB_5V",
+      "x_mm": 21.143214,
+      "y_mm": 10.033
+    },
+    {
+      "pin": "D4_2",
+      "side": "B",
+      "net": "GND",
+      "x_mm": 22.443186,
+      "y_mm": 10.033
+    },
+    {
+      "pin": "Y1_1",
+      "side": "T",
+      "net": "XTAL_I",
+      "x_mm": 7.891526,
+      "y_mm": 5.474589
+    },
+    {
+      "pin": "Y1_2",
+      "side": "T",
+      "net": "GND",
+      "x_mm": 10.091674,
+      "y_mm": 5.474589
+    },
+    {
+      "pin": "Y1_3",
+      "side": "T",
+      "net": "XTAL_O",
+      "x_mm": 10.091674,
+      "y_mm": 7.174611
+    },
+    {
+      "pin": "Y1_4",
+      "side": "T",
+      "net": "GND",
+      "x_mm": 7.891526,
+      "y_mm": 7.174611
+    }
+  ],
+  "gerber": {
+    "T": {
+      "paste_apertures": 77,
+      "silk_over_mask_area_mm2": 0.20343229933687343,
+      "silk_over_mask": [
+        {
+          "pin": "L2_1",
+          "area_mm2": 0.09798235737014478,
+          "bounds": [
+            8.527970000000002,
+            13.400200000000002,
+            9.42957,
+            15.3018
+          ]
+        },
+        {
+          "pin": "L2_2",
+          "area_mm2": 0.07130343785053495,
+          "bounds": [
+            7.091671864922728,
+            13.400200000000002,
+            7.82963,
+            15.3018
+          ]
+        },
+        {
+          "pin": "R1_2",
+          "area_mm2": 0.034146504116193625,
+          "bounds": [
+            14.22651,
+            3.3800579508988022,
+            14.263000000000002,
+            4.341542049101197
+          ]
+        }
+      ],
+      "paste_outside_mask": [
+        {
+          "pin": "R1_2",
+          "outside_mask_area_mm2": 0.03150384213028079,
+          "aperture_area_mm2": 0.6828995000000005
+        },
+        {
+          "pin": "R1_1",
+          "outside_mask_area_mm2": 0.03150384213028078,
+          "aperture_area_mm2": 0.6828995000000004
+        },
+        {
+          "pin": "R2_2",
+          "outside_mask_area_mm2": 0.03150384213028232,
+          "aperture_area_mm2": 0.6828995000000004
+        },
+        {
+          "pin": "R2_1",
+          "outside_mask_area_mm2": 0.03150384213028233,
+          "aperture_area_mm2": 0.6828995000000005
+        }
+      ],
+      "dnp_paste": [
+        {
+          "pin": "C6_2",
+          "aperture_area_mm2": 0.27000000000000046,
+          "bounds": [
+            5.571999999999999,
+            10.037,
+            6.112,
+            10.537
+          ]
+        },
+        {
+          "pin": "C6_1",
+          "aperture_area_mm2": 0.27000000000000046,
+          "bounds": [
+            5.571999999999999,
+            9.19677,
+            6.112,
+            9.69677
+          ]
+        },
+        {
+          "pin": "C7_2",
+          "aperture_area_mm2": 0.2699999999999996,
+          "bounds": [
+            8.366,
+            10.037,
+            8.905999999999999,
+            10.537
+          ]
+        },
+        {
+          "pin": "C7_1",
+          "aperture_area_mm2": 0.2699999999999996,
+          "bounds": [
+            8.366,
+            9.19677,
+            8.905999999999999,
+            9.69677
+          ]
+        }
+      ]
+    },
+    "B": {
+      "paste_apertures": 24,
+      "silk_over_mask_area_mm2": 0.0,
+      "silk_over_mask": [],
+      "paste_outside_mask": [
+        {
+          "pin": "R3_2",
+          "outside_mask_area_mm2": 0.03150384213028079,
+          "aperture_area_mm2": 0.6828995000000008
+        },
+        {
+          "pin": "R3_1",
+          "outside_mask_area_mm2": 0.03150384213028243,
+          "aperture_area_mm2": 0.6828994999999966
+        },
+        {
+          "pin": "R11_2",
+          "outside_mask_area_mm2": 0.03150384213028085,
+          "aperture_area_mm2": 0.6828995000000003
+        },
+        {
+          "pin": "R11_1",
+          "outside_mask_area_mm2": 0.031503842130282386,
+          "aperture_area_mm2": 0.6828994999999994
+        }
+      ],
+      "dnp_paste": []
+    }
+  },
+  "failures": [],
+  "warnings": [
+    "Raw CPL includes DNP/non-purchased pads, filter exact BOM designators for SMT",
+    "Top paste apertures exceed mask on R1_2,R1_1,R2_2,R2_1",
+    "Top default Gerber legend overlaps solder-mask openings on L2_1,L2_2,R1_2",
+    "Top paste includes DNP apertures, remove before first-article stencil",
+    "Bottom paste apertures exceed mask on R3_2,R3_1,R11_2,R11_1"
+  ],
+  "status": "PASS_WITH_WARNINGS",
+  "input_changed_during_check": []
+}
