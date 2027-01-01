@@ -52,7 +52,9 @@ OCBT 的 Android 版首页有「App 更新」入口，可在未连接设备时�
 
 ## 构建与下载
 
-在 [GitHub Actions](https://github.com/L-X-J/OpenCoreBodyTemp/actions) 中选择 **Android release APK** 获取专用证书签名的安装包，选择 [Firmware release](https://github.com/L-X-J/OpenCoreBodyTemp/actions/workflows/firmware-release.yml) 获取 OCBT-T1 固件，选择 **OpenCoreBodyTemp** 获取开发构建。在目标提交对应的成功运行中下载 **Artifacts**。推送到 `master` 时，若同一产品的构建输入和版本一起变更，该产品通过校验后会[自动发布 GitHub Release](docs/releases.md)。手动补打只生成产物。工作流不会烧录设备。
+在 [GitHub Actions](https://github.com/L-X-J/OpenCoreBodyTemp/actions) 中选择 **Android release APK** 获取专用证书签名的安装包，选择 [Firmware release](https://github.com/L-X-J/OpenCoreBodyTemp/actions/workflows/firmware-release.yml) 获取 OCBT-T1 固件，选择 **OpenCoreBodyTemp** 获取开发构建。在目标提交对应的成功运行中下载 **Artifacts**。推送到 `master` 时，Android 和固件在各自的构建输入和版本一起变更并通过校验后，[自动发布 GitHub Release](docs/releases.md)。手动补打只生成产物。工作流不会烧录设备。
+
+**iOS 内测**　推送到 `master` 时，若 App 版本和 Flutter 或 iOS 构建输入一起变更，[iOS TestFlight](.github/workflows/ios-release.yml) 会为本次提交创建标签。完成[云端配置](docs/releases.md#ios-testflight)后，Xcode Cloud 根据标签归档、签名并上传 TestFlight。
 
 | 产物 | 内容 | 从仓库根目录本地构建 |
 | --- | --- | --- |

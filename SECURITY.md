@@ -11,4 +11,4 @@
 - APK 需要项目签名并由系统确认。固件清单尚无独立发布者签名，发布人员应保护仓库与标签写权限。板型登记依赖实物验收，不能抵御伪造设备。详见[信任边界](docs/releases.md#客户端选版和信任边界)。
 - OTA 文件扩展名、大小、文件尾和 SHA-256 只能辅助识别误选或损坏。请从可信提交获取对应板型的包，并预先准备有线恢复方式。[分区与升级说明](docs/build.md#flash-分区)
 - 涉及供电或充电异常时，停止佩戴和充电，按[首件验收要求](hardware/pcb/v0.0.6/README.md#定版前验收)进行台架复核。
-- 日常 Android CI 使用调试签名，iOS CI 不签名。[Android 正式签名](docs/android-signing.md)只在 `master` 自动或手动打包成功后的签名作业中读取 `android-release` 环境的 Secrets。请勿将密钥、密码或 Base64 内容写入仓库、普通变量、日志或构建产物。
+- 日常 Android CI 使用调试签名，GitHub 中手动构建的 iOS 检查包不签名。[iOS 内测](docs/releases.md#ios-testflight)由 Xcode Cloud 管理签名和上传。维护者应保护 `master` 和 `ios-testflight-*` 标签的写权限，审查云端构建脚本。[Android 正式签名](docs/android-signing.md)只在 `master` 自动或手动打包成功后的签名作业中读取 `android-release` 环境的 Secrets。请勿将密钥、密码或 Base64 内容写入仓库、普通变量、日志或构建产物。

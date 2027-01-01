@@ -48,7 +48,7 @@ flutter test
 在仓库根目录执行 `./scripts/build-android.sh` 生成调试签名的 ARM64 测试 APK 和校验文件。正式签名包由 **Android release APK** 工作流生成，下载与安装前请阅读[签名与安装说明](../docs/android-signing.md)。
 
 - **Android**：`minSdk = 29`；12 及以上使用附近设备权限，10 和 11 的 BLE 扫描使用定位权限。
-- **iOS**：部署目标 **18.0**；首次扫描时会请求蓝牙权限（`NSBluetoothAlwaysUsageDescription`）。
+- **iOS**　部署目标 **18.0**。首次扫描时会请求蓝牙权限（`NSBluetoothAlwaysUsageDescription`）。内测包请按 [Xcode Cloud 与 TestFlight 说明](../docs/releases.md#ios-testflight)配置，手动运行 `build_ios` 只生成无签名检查包。
 
 ## UUID 对照表
 

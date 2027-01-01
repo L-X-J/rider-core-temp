@@ -1,19 +1,38 @@
 # App 与固件发版
 
-**推送或合并到 `master` 即可发版。** Android 和 OCBT-T1 固件分别判断是否需要构建，各自在构建和发布校验通过后自动创建标签和正式 [GitHub Release](https://github.com/L-X-J/OpenCoreBodyTemp/releases)，无需填写运行 ID、确认草稿或点击发布。手动补打只生成 Actions 产物。构建产物保留 14 天。
+**推送或合并到 `master` 即可发版。** Android 和 OCBT-T1 固件分别判断是否需要构建，各自在构建和发布校验通过后自动创建标签和正式 [GitHub Release](https://github.com/L-X-J/OpenCoreBodyTemp/releases)，无需填写运行 ID、确认草稿或点击发布。手动补打只生成 Actions 产物。构建产物保留 14 天。iOS 走独立的 [TestFlight 流程](#ios-testflight)。
 
 ## 自动构建条件
 
-每次推送或合并到 `master`，两条工作流先分别检查本次推送前后的完整差异。只有同一产品的构建输入和版本都发生变化，才运行该产品的打包任务。两端都满足时会分别构建与发布，一端失败不阻塞另一端。检查未通过时不会读取 Android 签名凭据。
+每次推送或合并到 `master`，各工作流分别比较推送前后的完整差异。只有同一产品的构建输入和版本都发生变化，才运行该产品的打包任务。三个任务独立运行。检查未通过时不会读取 Android 签名凭据。
 
 | 产品 | 版本字段 | 同一次推送中还要有的改动 |
 | --- | --- | --- |
 | Android | [pubspec.yaml](../mobile/pubspec.yaml) 的 `version: X.Y.Z+N`，版本名或构建号变化均可 | Flutter 代码、Android 原生代码或配置、资源、依赖或 Flutter SDK 配置 |
+| iOS | 与 Android 共用 [pubspec.yaml](../mobile/pubspec.yaml) 的 `version: X.Y.Z+N` | Flutter 代码、iOS 原生代码或配置、资源、依赖或 Flutter SDK 配置 |
 | 固件 | [rider_core_temp.h](../apps/rider_core_temp/include/rider_core_temp.h) 的 `RIDER_CORE_TEMP_FIRMWARE_VERSION` | Rider、共用组件、BD19、SDK 的源码或板级配置，或者固件编译与打包输入 |
 
-- 同一次推送可以包含多个提交。例如先改代码，再提交版本号，最后一起推送即可。若先单独推送代码，再单独推送版本，两次都不会自动打包或发版。需要补打时，在对应工作流选择 **Run workflow → master → Run workflow**。
+- 同一次推送可以包含多个提交。例如先改代码，再提交版本号，最后一起推送即可。若先单独推送代码，再单独推送版本，两次都不会自动打包或发版。Android 和固件需要补打时，在对应工作流选择 **Run workflow → master → Run workflow**。
 - 单改版本号、说明、测试或另一个产品的代码不会触发对应的打包。版本文件中的其他配置变化也可以算作构建输入，例如在同一头文件更新板级参数和固件版本。
 - 如果只有变更检查成功而打包被跳过，工作流不会创建标签或 Release。具体判断见 [release-changes.py](../scripts/release-changes.py)。
+
+## iOS TestFlight
+
+1. 在同一次推送中修改 App 版本和相应构建输入。仅改 Android 原生代码并升版只构建 Android，仅改 iOS 原生代码并升版只构建 iOS。改共享 Flutter 代码并升版会触发两端。
+2. [iOS TestFlight](../.github/workflows/ios-release.yml) 先以只读权限检查差异。通过后，独立作业用本次运行的仓库令牌创建 `ios-testflight-X.Y.Z-N` 标签，指向推送的完整 SHA。相同版本和提交重跑不会重复触发，同名标签指向其他提交会失败。此流程不创建 GitHub Release。
+3. 在 App Store Connect 的 **Xcode Cloud** 核对标签、提交和归档结果，再到 **OCBT → TestFlight** 确认版本已处理完成。GitHub 任务成功仅表示标签就绪。内测包不自动邀请测试员或提交 App Store 审核。
+
+**云端配置**　关联 `L-X-J/OpenCoreBodyTemp` 和已有 App `com.icxl.ocbt`，选择 `mobile/ios/Runner.xcworkspace` 与共享方案 `Runner`。工作流 `OCBT · iOS TestFlight` 只监听[以指定前缀开头的标签](https://developer.apple.com/documentation/xcode/configuring-start-conditions) `ios-testflight-`，关闭默认分支触发。仅有 Build 操作不会上传。按以下步骤在 Xcode 完成配置，无需手动启动构建。
+
+1. 打开工作区，进入 **Report Navigator → Cloud**，右键工作流，选择 **Edit Workflow**。确认 **Tag Changes** 只匹配上述前缀。
+2. 在 **Actions** 旁点 **+ → Archive**，选 iOS、`Runner` 和 **TestFlight (Internal Testing Only)**。保留归档，移除重复的普通 Build 操作。
+3. 在 **Post-Actions** 旁点 **+ → TestFlight Internal Testing**，工件选 **Archive - iOS**，群组选 **OCBT CI Uploads** 并保存。[这项操作需要内部群组](https://developer.apple.com/documentation/xcode/distributing-your-xcode-cloud-builds-through-testflight)。为实现只上传，专用组保持零成员，关闭群组的自动分发。向组内添加成员可能会让他们收到后续构建。
+
+如果 Xcode 提示 `Runner` 可能只存在于本机，先核对触发标签所指提交是否包含[共享方案](../mobile/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme)和[工作区](../mobile/ios/Runner.xcworkspace/contents.xcworkspacedata)。保留 Xcode 生成的[云端关联文件](../mobile/ios/Runner.xcodeproj/xcshareddata/xcodecloud/manifest.json)，并确认 Runner 目标使用正确的开发团队和自动签名。
+
+[克隆后脚本](../mobile/ios/ci_scripts/ci_post_clone.sh) 核对版本标签、提交、应用标识和 `master` 历史，再按 `.fvmrc`、`pubspec.lock`、`Podfile.lock` 准备 Flutter 与 CocoaPods。版本名取 `X.Y.Z`，`+N` 参与触发和标签命名。TestFlight 的实际构建号使用 [Xcode Cloud 自动递增编号](https://developer.apple.com/documentation/xcode/setting-the-next-build-number-for-xcode-cloud-builds)，同一版本首次接入时应高于已上传编号。
+
+**重试与停用**　创建标签失败时先检查 Actions 日志。标签已创建但归档或上传失败时，修复环境问题后在 Xcode Cloud 重试原构建。需要改代码时随新版本推送。若需暂停上传，在 Xcode Cloud 停用该工作流。不要移动或复用已有标签。GitHub 开发工作流中的 `build_ios` 仍仅生成无签名检查包。
 
 ## 选择构建产物
 

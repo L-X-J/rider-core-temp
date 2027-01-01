@@ -43,7 +43,9 @@ Use OCBT 1.6.4 or later for files named `OCBT-T1-0.6.2.ufw`. Starting with firmw
 
 ## Download or build
 
-In [GitHub Actions](https://github.com/L-X-J/OpenCoreBodyTemp/actions), choose **Android release APK** for a signed APK, [Firmware release](https://github.com/L-X-J/OpenCoreBodyTemp/actions/workflows/firmware-release.yml) for OCBT-T1 firmware or **OpenCoreBodyTemp** for development builds. Open a successful run for your commit and download its **Artifacts**. When a push to `master` changes both a product’s build inputs and its version, that product’s workflow [publishes a GitHub Release](docs/releases.md) automatically after verification. Manual runs only produce artifacts. The workflows never flash devices.
+In [GitHub Actions](https://github.com/L-X-J/OpenCoreBodyTemp/actions), choose **Android release APK** for a signed APK, [Firmware release](https://github.com/L-X-J/OpenCoreBodyTemp/actions/workflows/firmware-release.yml) for OCBT-T1 firmware or **OpenCoreBodyTemp** for development builds. Open a successful run for your commit and download its **Artifacts**. Android and firmware workflows [publish a GitHub Release](docs/releases.md) after verification when a push to `master` changes both the corresponding build inputs and version. Manual runs only produce artifacts. The workflows never flash devices.
+
+**iOS beta builds**  When the same push to `master` changes the app version and Flutter or iOS build inputs, [iOS TestFlight](.github/workflows/ios-release.yml) tags that commit. Once [configured](docs/releases.md#ios-testflight), Xcode Cloud archives, signs and uploads the build to TestFlight.
 
 | Artifact | Contents | Local command from the repository root |
 | --- | --- | --- |

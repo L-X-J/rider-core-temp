@@ -13,7 +13,7 @@ cd OpenCoreBodyTemp
 
 ## 下载构建产物
 
-用户从 [GitHub Releases](https://github.com/L-X-J/OpenCoreBodyTemp/releases) 选择对应产品。推送到 `master` 时，同一产品的构建输入和版本一起变更并通过校验，就会[自动发布该产品](releases.md)。普通开发构建只用于测试。
+用户从 [GitHub Releases](https://github.com/L-X-J/OpenCoreBodyTemp/releases) 下载 Android APK 或固件。iOS 内测包通过 [TestFlight](releases.md#ios-testflight) 提供。推送到 `master` 时，同一产品的构建输入和版本一起变更并通过校验，就会[自动发布该产品](releases.md)。普通开发构建只用于测试。
 
 安装带项目专用签名的 Android APK 时，请按[下载安装与证书核验](android-signing.md)选择 **Android release APK**。以下步骤适用于 **OpenCoreBodyTemp** 开发构建。
 
@@ -41,7 +41,9 @@ App 1.6.0 起，合并后的 Release Manifest 应包含 `INTERNET`、`REQUEST_IN
 
 ## iOS
 
-需要 macOS、Xcode、CocoaPods 和相同的 Flutter 版本。首次构建会下载[原生 OTA 依赖](../mobile/ios/JieliOta.podspec)。
+完成云端配置后，签名内测包由 [iOS TestFlight](../.github/workflows/ios-release.yml) 和 Xcode Cloud 协作构建。触发规则、归档配置和失败重试见 [iOS TestFlight 发版说明](releases.md#ios-testflight)。
+
+本地检查需要 macOS、Xcode、CocoaPods 和相同的 Flutter 版本。首次构建会下载[原生 OTA 依赖](../mobile/ios/JieliOta.podspec)。
 
 ```sh
 cd mobile

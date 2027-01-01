@@ -7,10 +7,11 @@ import re
 import subprocess
 
 
-ANDROID = "mobile/pubspec.yaml"
+APP_VERSION = ("mobile/pubspec.yaml", re.compile(r"^version:[ \t]+(\d+\.\d+\.\d+\+\d+)[ \t]*(?:#.*)?$", re.M))
 FIRMWARE = "apps/rider_core_temp/include/rider_core_temp.h"
 VERSIONS = {
-    "android": (ANDROID, re.compile(r"^version:[ \t]+(\d+\.\d+\.\d+\+\d+)[ \t]*(?:#.*)?$", re.M)),
+    "android": APP_VERSION,
+    "ios": APP_VERSION,
     "firmware": (FIRMWARE, re.compile(
         r'^#define RIDER_CORE_TEMP_FIRMWARE_VERSION "(\d+\.\d+\.\d+)"[ \t]*$', re.M
     )),
@@ -21,9 +22,10 @@ def is_build_input(product, name):
     path = PurePosixPath(name)
     if path.suffix.lower() in {".md", ".rst"} or "docs" in path.parts:
         return False
-    if product == "android":
-        return (name.startswith(("mobile/lib/", "mobile/assets/", "mobile/android/"))
-                and not {"test", "androidTest"}.intersection(path.parts)
+    if product in ("android", "ios"):
+        tests = {"test", "androidTest"} if product == "android" else {"test", "RunnerTests", "RunnerUITests"}
+        return (name.startswith(("mobile/lib/", "mobile/assets/", f"mobile/{product}/"))
+                and not tests.intersection(path.parts)
                 and path.name != ".gitignore") or name in {"mobile/pubspec.lock", "mobile/.fvmrc"}
 
     if name in {"scripts/firmware.mk", "scripts/build-firmware.sh", "scripts/setup-jieli.sh"}:
@@ -46,7 +48,7 @@ def read_version(product, commit):
         raise SystemExit(f"Expected one valid {product} version in {path} at {commit}")
     # This file can also contain dependencies or C definitions. A version edit
     # alone must not count a second time as a source change.
-    comments = "#" if product == "android" else "//"
+    comments = "//" if product == "firmware" else "#"
     other = [line.strip() for line in pattern.sub("", contents).splitlines()
              if line.strip() and not line.lstrip().startswith(comments)]
     return matches[0], other

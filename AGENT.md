@@ -17,6 +17,7 @@ OpenCoreBodyTemp 包含基于杰理 AC63 SDK 的固件、Flutter 配套 App OCBT
 - **IDE Integration**：根 `CMakeLists.txt` 和 `CMakePresets.json` 只建立 CLion 的代码模型，并调用现有 Makefile；不得承载固件业务逻辑。
 - **移动端**　`mobile/` 负责 BLE Central、调试帧解码、记录导出和 OTA 适配，通过协议与设备交互。
 - **Android 签名**　`scripts/build-android.sh` 负责构建和测试，`scripts/sign-android.sh` 负责独立签名。Flutter、Gradle 和常规 CI 不接触发布密钥。详见[签名说明](docs/android-signing.md)。
+- **iOS 签名**　[GitHub Actions](.github/workflows/ios-release.yml) 只在本仓库 `master` 的 App 版本和 Flutter 或 iOS 构建输入同次变化时创建指向推送提交的 `ios-testflight-` 标签。[云端准备脚本](mobile/ios/ci_scripts/ci_post_clone.sh) 校验标签与提交并按锁文件安装依赖。Xcode Cloud 负责归档、签名和上传 TestFlight。GitHub 不持有 Apple 签名材料。
 - **硬件**　`hardware/pcb/<板版>/` 存同一次交付的制造文件，`hardware/enclosure/` 存外壳源文件、打印包和结构参考。
 - **构建与文档**　`scripts/` 和 `.github/workflows/` 复用板级 Makefile 和 Flutter 命令，`docs/` 收录构建说明、协议研究和算法记录。
 
