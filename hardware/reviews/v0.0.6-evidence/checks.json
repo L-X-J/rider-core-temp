@@ -1,0 +1,343 @@
+{
+  "date": "2026-12-31",
+  "board": "df8d6816ceb378ea",
+  "schematic": "35e505539f3c4121",
+  "sheet": "12c238e045ceffb0",
+  "pcb": "1d467411b9a86cf4",
+  "sch_Drc.check(true,false,true)": [
+    {
+      "type": "warn",
+      "rule": "ATTRMATCHCODE",
+      "primitives": [
+        {
+          "primitiveId": "070adfe1e6a6c734",
+          "sheet": "12c238e045ceffb0",
+          "name": "D1($1I55)"
+        }
+      ]
+    },
+    {
+      "type": "warn",
+      "rule": "CHECKFLOATPIN",
+      "primitives": [
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e5",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "1"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e29",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "7"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e53",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "13"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e65",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "16"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e69",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "17"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e73",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "18"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e77",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "19"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e89",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "22"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e93",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "23"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e101",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "25"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e105",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "26"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e109",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "27"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e113",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "28"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e117",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "29"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e121",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "30"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e125",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "31"
+        },
+        {
+          "primitiveId": "f62e21ce0eaec3e8-e129",
+          "sheet": "12c238e045ceffb0",
+          "designator": "U1",
+          "name": "32"
+        }
+      ]
+    }
+  ],
+  "pcb_Drc.check(true,false,true)": [
+    {
+      "name": "Clearance Error",
+      "list": [
+        {
+          "name": "Copper Region(Filled) to SMD Pad",
+          "list": [
+            {
+              "visible": true,
+              "errorType": "Clearance Error",
+              "errorObjType": "Copper Region(Filled) to SMD Pad",
+              "ruleName": "copperThickness1oz",
+              "ruleTypeName": "Safe Spacing",
+              "obj1": {
+                "typeName": "Copper Region(Filled)",
+                "suffix": "(GND): e2e0"
+              },
+              "obj2": {
+                "typeName": "SMD Pad",
+                "suffix": "(USB_5V): e53e9"
+              },
+              "layer": "Top Layer",
+              "explanation": {
+                "str": "{obj1} to {obj2} distance is {minDistance}, should be {shouldBe}",
+                "param": {
+                  "minDistance": "0.23mm",
+                  "shouldBe": ">= 0.254mm",
+                  "obj1": "Object 1",
+                  "obj2": "object 2",
+                  "type": "ClearanceError"
+                },
+                "errData": {
+                  "globalIndex": "err3",
+                  "position": {
+                    "x": 59.79565541471761,
+                    "y": 54.78372249437336
+                  },
+                  "name": "copperThickness1oz",
+                  "obj1": "38ca32e176c8a264",
+                  "obj1Type": "Copper Region(Filled)",
+                  "obj2": "02a539d4643038cbe9",
+                  "obj2Type": "SMD Pad",
+                  "minDistance": 0.9074449887467239,
+                  "clearance": 1,
+                  "errorType": "Safe Spacing",
+                  "isInSameComponent": false,
+                  "layerIds": [
+                    1
+                  ],
+                  "obj1Suffix": "(GND): e2e0",
+                  "obj2Suffix": "(USB_5V): e53e9"
+                }
+              },
+              "objs": [
+                "38ca32e176c8a264",
+                "02a539d4643038cbe9"
+              ],
+              "globalIndex": "err3",
+              "pos": {
+                "x": 59.79565541471761,
+                "y": 54.78372249437336
+              },
+              "parentId": "DRCTab|_|Errors|_|Clearance Error|_|Copper Region(Filled) to SMD Pad"
+            }
+          ],
+          "count": 1,
+          "title": [
+            "Copper Region(Filled)",
+            "to",
+            "SMD Pad",
+            "(1)"
+          ],
+          "visible": true
+        },
+        {
+          "name": "SMD Pad to Via",
+          "list": [
+            {
+              "visible": true,
+              "errorType": "Clearance Error",
+              "errorObjType": "SMD Pad to Via",
+              "ruleName": "copperThickness1oz",
+              "ruleTypeName": "Safe Spacing",
+              "obj1": {
+                "typeName": "SMD Pad",
+                "suffix": "(USB_DP): J2_B6"
+              },
+              "obj2": {
+                "typeName": "Via",
+                "suffix": "(KEY1): e70"
+              },
+              "layer": "Top Layer",
+              "explanation": {
+                "str": "{obj1} to {obj2} distance is {minDistance}, should be {shouldBe}",
+                "param": {
+                  "minDistance": "0.151mm",
+                  "shouldBe": ">= 0.152mm",
+                  "obj1": "Object 1",
+                  "obj2": "object 2",
+                  "type": "ClearanceError"
+                },
+                "errData": {
+                  "globalIndex": "err4",
+                  "position": {
+                    "x": 59.44422200052519,
+                    "y": 45.7813246620923
+                  },
+                  "name": "copperThickness1oz",
+                  "obj1": "02a539d4643038cbe15",
+                  "obj1Type": "SMD Pad",
+                  "obj2": "c2262e50ea81f3c1",
+                  "obj2Type": "Via",
+                  "minDistance": 0.5945241345286301,
+                  "clearance": 0.59843,
+                  "errorType": "Safe Spacing",
+                  "isInSameComponent": false,
+                  "layerIds": [
+                    1
+                  ],
+                  "obj1Suffix": "(USB_DP): J2_B6",
+                  "obj2Suffix": "(KEY1): e70"
+                }
+              },
+              "objs": [
+                "02a539d4643038cbe15",
+                "c2262e50ea81f3c1"
+              ],
+              "globalIndex": "err4",
+              "pos": {
+                "x": 59.44422200052519,
+                "y": 45.7813246620923
+              },
+              "parentId": "DRCTab|_|Errors|_|Clearance Error|_|SMD Pad to Via"
+            },
+            {
+              "visible": true,
+              "errorType": "Clearance Error",
+              "errorObjType": "SMD Pad to Via",
+              "ruleName": "copperThickness1oz",
+              "ruleTypeName": "Safe Spacing",
+              "obj1": {
+                "typeName": "SMD Pad",
+                "suffix": "(USB_DM): J2_A7"
+              },
+              "obj2": {
+                "typeName": "Via",
+                "suffix": "(KEY1): e70"
+              },
+              "layer": "Top Layer",
+              "explanation": {
+                "str": "{obj1} to {obj2} distance is {minDistance}, should be {shouldBe}",
+                "param": {
+                  "minDistance": "0.143mm",
+                  "shouldBe": ">= 0.152mm",
+                  "obj1": "Object 1",
+                  "obj2": "object 2",
+                  "type": "ClearanceError"
+                },
+                "errData": {
+                  "globalIndex": "err5",
+                  "position": {
+                    "x": 59.454456878081295,
+                    "y": 45.129598827768646
+                  },
+                  "name": "copperThickness1oz",
+                  "obj1": "02a539d4643038cbe16",
+                  "obj1Type": "SMD Pad",
+                  "obj2": "c2262e50ea81f3c1",
+                  "obj2Type": "Via",
+                  "minDistance": 0.5623687143651331,
+                  "clearance": 0.59843,
+                  "errorType": "Safe Spacing",
+                  "isInSameComponent": false,
+                  "layerIds": [
+                    1
+                  ],
+                  "obj1Suffix": "(USB_DM): J2_A7",
+                  "obj2Suffix": "(KEY1): e70"
+                }
+              },
+              "objs": [
+                "02a539d4643038cbe16",
+                "c2262e50ea81f3c1"
+              ],
+              "globalIndex": "err5",
+              "pos": {
+                "x": 59.454456878081295,
+                "y": 45.129598827768646
+              },
+              "parentId": "DRCTab|_|Errors|_|Clearance Error|_|SMD Pad to Via"
+            }
+          ],
+          "count": 2,
+          "title": [
+            "SMD Pad",
+            "to",
+            "Via",
+            "(2)"
+          ],
+          "visible": true
+        }
+      ],
+      "visible": true,
+      "count": 3,
+      "title": [
+        "Clearance Error",
+        "(3)"
+      ]
+    }
+  ],
+  "pcb_Document.getRatlines()": {
+    "items": [],
+    "hasMore": false,
+    "total": 0
+  }
+}
