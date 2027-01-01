@@ -104,6 +104,7 @@ internal class OtaGatt(private val session: RiderOta) : BluetoothGattCallback() 
 
     override fun onCharacteristicChanged(gatt: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
         if (connected === gatt && c.uuid == rx && c.service.uuid == service) {
+            session.observeReply(value)
             session.onReceiveDeviceData(gatt.device, value)
         }
     }
@@ -126,7 +127,8 @@ internal class OtaGatt(private val session: RiderOta) : BluetoothGattCallback() 
             ?: return session.fail("AE01", "升级写入通道已失效")
         write.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         write.value = chunk
-        if (!gatt.writeCharacteristic(write)) session.fail("AE01", "升级写入失败")
+        if (gatt.writeCharacteristic(write)) session.observeWrite(chunk)
+        else session.fail("AE01", "升级写入失败")
     }
 
     override fun onCharacteristicWrite(gatt: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {

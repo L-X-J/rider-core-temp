@@ -31,6 +31,8 @@ internal class RiderOta(
 ) : BluetoothOTAManager(app) {
     private val main = Handler(Looper.getMainLooper())
     private var started = false
+    private enum class Probe { OFF, READY, WAITING }
+    private var probe = Probe.OFF
     private var closed = false
     private val link = OtaGatt(this)
 
@@ -65,6 +67,28 @@ internal class RiderOta(
         return main.post { if (!closed && device == link.connected?.device) link.write(copy) }
     }
 
+    // OtaGatt calls these on main, after submitting a write or before handing
+    // an AE02 notification to the SDK. Never send pairing or UFW bytes to Dart.
+    fun observeWrite(chunk: ByteArray) {
+        if (probe == Probe.OFF || closed || chunk.size < 8 ||
+            chunk[0] != 0xfe.toByte() || chunk[1] != 0xdc.toByte() || chunk[2] != 0xba.toByte()) return
+        val op = chunk[4].toInt() and 0xff
+        if (chunk[3] < 0 && (op == 0xe1 || op == 0xe2)) {
+            probe = Probe.WAITING
+            channel.invokeMethod("check", mapOf(
+                "id" to id, "op" to op, "sn" to (chunk[7].toInt() and 0xff)
+            ))
+        } else {
+            probe = if (op == 0xe5) Probe.OFF else Probe.READY
+        }
+    }
+
+    fun observeReply(value: ByteArray) {
+        if (!closed && probe == Probe.WAITING) {
+            channel.invokeMethod("check", mapOf("id" to id, "reply" to value))
+        }
+    }
+
     private val events = object : BtEventCallback() {
         override fun onConnection(device: BluetoothDevice?, status: Int) {
             main.post {
@@ -73,6 +97,7 @@ internal class RiderOta(
                     StateCode.CONNECTION_OK -> {
                         if (device == null || device != link.connected?.device) return@post
                         started = true
+                        probe = Probe.READY
                         try {
                             startOTA(upgrade)
                         } catch (_: Exception) {
@@ -121,8 +146,11 @@ internal class RiderOta(
         val op = error?.opCode ?: -1
         val detail = when (code) {
             ErrorCode.SUB_ERR_SEND_TIMEOUT ->
-                if (op == 0xE1) "设备未响应升级文件偏移查询，请核对当前固件的 OTA 支持"
-                else "设备响应超时，请检查连接和固件"
+                when (op) {
+                    0xE1 -> "E1 文件偏移查询超时"
+                    0xE2 -> "E2 升级许可查询超时"
+                    else -> "设备响应超时，请检查连接和固件"
+                }
             ErrorCode.SUB_ERR_AUTH_DEVICE -> "设备认证失败"
             ErrorCode.SUB_ERR_DEVICE_LOW_VOLTAGE -> "设备电压过低，请先充电"
             ErrorCode.SUB_ERR_DEVICE_IN_DOUBLE_CONNECTION -> "请断开码表或其他手机后重试"

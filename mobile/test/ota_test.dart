@@ -10,6 +10,7 @@ import 'package:icxl_rtemp_companion/models/device_status.dart';
 import 'package:icxl_rtemp_companion/ota/compatibility.dart';
 import 'package:icxl_rtemp_companion/ota/firmware.dart';
 import 'package:icxl_rtemp_companion/ota/firmware_import.dart';
+import 'package:icxl_rtemp_companion/ota/ota_checks.dart';
 import 'package:icxl_rtemp_companion/ota/ota_updater.dart';
 import 'package:icxl_rtemp_companion/ui/ota_page.dart';
 import 'package:icxl_rtemp_companion/ui/ota_recovery_dialog.dart';
@@ -21,6 +22,21 @@ import 'release_fixture.dart';
 const _target = (session: 1, deviceId: '11:22:33:44:55:66');
 const _name = 'OCBT-T1-0.7.0.ufw';
 Uint8List _bytes() => Uint8List(512)..setAll(496, 'JLUFW'.codeUnits);
+
+Uint8List _reply(int op, int sn, List<int> payload, {int status = 0}) =>
+    Uint8List.fromList([
+      0xfe,
+      0xdc,
+      0xba,
+      0,
+      op,
+      0,
+      payload.length + 2,
+      status,
+      sn,
+      ...payload,
+      0xef,
+    ]);
 
 class _Source implements FirmwareSource {
   @override
@@ -51,13 +67,16 @@ class _Link extends BleController {
   int starts = 0;
   FirmwarePackage? reviewed;
   OtaProgress? report;
+  OtaCheckListener? reportChecks;
 
   @override
   Future<String?> upgradeFirmware(
     OtaTarget target,
     FirmwarePackage package,
-    OtaProgress progress,
-  ) {
+    OtaProgress progress, {
+    OtaCheckListener? onChecks,
+  }) {
+    reportChecks = onChecks;
     starts++;
     reviewed = package;
     report = progress;
@@ -66,7 +85,12 @@ class _Link extends BleController {
   }
 
   @override
-  Future<String?> resumeFirmware(OtaRecovery record, OtaProgress progress) {
+  Future<String?> resumeFirmware(
+    OtaRecovery record,
+    OtaProgress progress, {
+    OtaCheckListener? onChecks,
+  }) {
+    reportChecks = onChecks;
     starts++;
     progress(OtaPhase.writing, 1);
     return result.future;
@@ -74,6 +98,65 @@ class _Link extends BleController {
 }
 
 void main() {
+  test(
+    'E1 and E2 match reply sequence and link, including split notifications',
+    () {
+      OtaChecks checks = const {};
+      final tracker = OtaCheckTracker((next) => checks = next);
+      tracker.observe({'op': 0xe1, 'sn': 255});
+      final reply = _reply(0xe1, 255, [0, 1, 2, 3, 0, 16]);
+      tracker.observe({
+        'reply': Uint8List.fromList([
+          ..._reply(0xe1, 1, [0, 0, 0, 0, 0, 0]),
+          ...reply.take(5),
+        ]),
+      });
+      expect(checks[(false, 0xe1)]?.state, OtaCheckState.waiting);
+      tracker.observe({'reply': reply.sublist(5)});
+      expect(checks[(false, 0xe1)]?.offset, 0x010203);
+      expect(checks[(false, 0xe1)]?.length, 16);
+      tracker.observe({'op': 0xe2, 'sn': 0});
+      tracker.observe({
+        'reply': _reply(0xe2, 0, [0]),
+      });
+      expect(checks[(false, 0xe2)]?.state, OtaCheckState.passed);
+      expect(tracker.timeoutMessage, contains('均已通过'));
+      tracker.observe({'loader': true, 'op': 0xe2, 'sn': 0});
+      tracker.observe({
+        'reply': _reply(0xe2, 0, [0]),
+      });
+      expect(checks[(true, 0xe2)]?.state, OtaCheckState.waiting);
+      tracker.observe({
+        'loader': true,
+        'reply': _reply(0xe2, 0, [2]),
+      });
+      expect(checks[(true, 0xe2)]?.state, OtaCheckState.denied);
+      expect(checks[(true, 0xe2)]?.code, 2);
+      expect(checks[(false, 0xe2)]?.state, OtaCheckState.passed);
+    },
+  );
+
+  test(
+    'a malformed or failed E1 is never shown as a successful zero offset',
+    () {
+      OtaChecks checks = const {};
+      final tracker = OtaCheckTracker((next) => checks = next);
+      tracker.observe({'op': 0xe1, 'sn': 2});
+      tracker.observe({
+        'reply': _reply(0xe1, 2, [0]),
+      });
+      expect(checks[(false, 0xe1)]?.state, OtaCheckState.invalid);
+      tracker.observe({'op': 0xe1, 'sn': 3});
+      tracker.observe({'reply': _reply(0xe1, 3, [], status: 3)});
+      expect(checks[(false, 0xe1)]?.state, OtaCheckState.error);
+      expect(checks[(false, 0xe1)]?.code, 3);
+      tracker.observe({'op': 0xe1, 'sn': 4});
+      tracker.finish(timeout: true);
+      expect(tracker.timeoutMessage, contains('E1 文件偏移查询超时'));
+      expect(checks[(false, 0xe2)], isNull);
+    },
+  );
+
   test('scan includes the exact old name alongside the OCBT prefix', () {
     for (final name in ['OCBT-T1', 'OCBT-T2', 'ICXL-RTemp']) {
       expect(matchesDeviceName(name), isTrue, reason: name);
@@ -399,6 +482,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('升级完成'), findsOneWidget);
       expect(find.textContaining('已重新连接'), findsOneWidget);
+      expect(find.bySemanticsLabel('核对，已完成'), findsOneWidget);
     },
   );
 
@@ -413,17 +497,43 @@ void main() {
         home: OtaPage(controller: link, target: _target, initialPackage: file),
       ),
     );
+    expect(find.text(file.sha256Hex), findsNothing);
+    await tester.ensureVisible(find.text(_name));
+    await tester.tap(find.text(_name));
+    await tester.pumpAndSettle();
+    expect(find.text(file.sha256Hex), findsOneWidget);
+    expect(find.textContaining(_target.deviceId), findsOneWidget);
     await tester.tap(find.text('开始升级'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确认升级'));
     await tester.pumpAndSettle();
+    final tracker = OtaCheckTracker(link.reportChecks);
+    tracker.observe({'op': 0xe1, 'sn': 1});
+    tracker.observe({
+      'reply': _reply(0xe1, 1, [0, 0, 0, 0, 0, 0]),
+    });
+    tracker.observe({'op': 0xe2, 'sn': 2});
+    await tester.pump();
+    expect(find.text('E2'), findsOneWidget);
+    expect(find.bySemanticsLabel('E2 许可，等待设备应答'), findsOneWidget);
+    expect(find.byIcon(Icons.hourglass_top_rounded), findsOneWidget);
+    expect(find.text('等待设备应答'), findsNothing);
+    tracker.finish(timeout: true);
     final restored = (session: 2, deviceId: _target.deviceId);
     link.otaTarget = restored;
     link.result.completeError(OtaRetryReady('准备超时，已重新连接原设备', restored));
     await tester.pumpAndSettle();
-    expect(find.textContaining('已重新连接原设备'), findsOneWidget);
+    expect(find.text('E2 超时 · 已重新连接原设备'), findsOneWidget);
+    expect(find.bySemanticsLabel('E2 许可，应答超时'), findsOneWidget);
+    expect(find.byIcon(Icons.timer_off_outlined), findsWidgets);
+    expect(find.text('应答超时'), findsNothing);
+    await tester.ensureVisible(find.text('应答详情'));
+    await tester.tap(find.text('应答详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('已应答 · 偏移 0 B，长度 0 B'), findsOneWidget);
+    expect(find.text('应答超时'), findsOneWidget);
     expect(find.text(_name), findsOneWidget);
-    await tester.tap(find.text('开始升级'));
+    await tester.tap(find.text('重试升级'));
     await tester.pumpAndSettle();
     expect(find.text('确认升级'), findsOneWidget);
     expect(link.starts, 1);
@@ -467,9 +577,21 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(link.starts, 1);
+    final tracker = OtaCheckTracker(link.reportChecks);
+    tracker.observe({'loader': true, 'op': 0xe2, 'sn': 8});
+    tracker.observe({
+      'loader': true,
+      'reply': _reply(0xe2, 8, [0]),
+    });
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('100%'), findsOneWidget);
+    expect(find.text('固件已传完，等待设备确认'), findsOneWidget);
+    expect(find.text('允许升级'), findsNothing);
+    await tester.ensureVisible(find.text('应答详情'));
+    await tester.tap(find.text('应答详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('允许升级'), findsOneWidget);
     expect(find.text('升级完成'), findsNothing);
     link.result.complete('0.6.0');
     await tester.pumpAndSettle();
@@ -557,13 +679,75 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.textContaining('正在检查升级包'), findsOneWidget);
-      link.report!(OtaPhase.preparing, 1);
+      link.report!(OtaPhase.preparing, 0.6);
       await tester.pumpAndSettle();
       expect(find.textContaining('正在传输引导程序'), findsOneWidget);
+      link.report!(OtaPhase.preparing, 1);
+      await tester.pumpAndSettle();
+      expect(find.text('100%'), findsOneWidget);
+      expect(find.text('引导程序已传完，等待切换'), findsOneWidget);
+      expect(find.bySemanticsLabel('传输，进行中'), findsOneWidget);
+      expect(find.bySemanticsLabel('核对，未开始'), findsOneWidget);
+      expect(find.text('升级完成'), findsNothing);
+      link.report!(OtaPhase.restarting, null);
+      await tester.pump();
+      expect(find.bySemanticsLabel('传输，已完成'), findsOneWidget);
+      expect(find.bySemanticsLabel('核对，进行中'), findsOneWidget);
       expect(find.text('升级完成'), findsNothing);
       link.result.complete('0.4.0');
       await tester.pumpAndSettle();
       expect(find.text('固件版本待核对'), findsOneWidget);
+      expect(find.bySemanticsLabel('核对，未完成'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'native events identify E2 timeout without changing OTA progress',
+    (tester) async {
+      const channel = MethodChannel('com.icxl.rtemp/ota');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final file = FirmwarePackage.fromBytes(_name, _bytes());
+      final phases = <OtaPhase>[];
+      OtaChecks checks = const {};
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final id = call.arguments['id'] as int;
+        Future<void> event(Map<String, Object> data) =>
+            messenger.handlePlatformMessage(
+              channel.name,
+              channel.codec.encodeMethodCall(
+                MethodCall('check', {'id': id, ...data}),
+              ),
+              (_) {},
+            );
+        await event({'op': 0xe1, 'sn': 1});
+        await event({
+          'reply': _reply(0xe1, 1, [0, 0, 0, 0, 0, 0]),
+        });
+        await event({'op': 0xe2, 'sn': 2});
+        await event({
+          'id': id - 1,
+          'reply': _reply(0xe2, 2, [0]),
+        });
+        throw PlatformException(
+          code: 'preflight',
+          details: {'beforeTransfer': true},
+        );
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final updater = OtaUpdater(onChecks: (next) => checks = next);
+      await expectLater(
+        updater.install('known', file, (phase, _) => phases.add(phase)),
+        throwsA(
+          isA<OtaPreflightException>().having(
+            (e) => e.message,
+            'message',
+            'E2 升级许可查询超时',
+          ),
+        ),
+      );
+      expect(phases, [OtaPhase.connecting]);
+      expect(checks[(false, 0xe1)]?.state, OtaCheckState.passed);
+      expect(checks[(false, 0xe2)]?.state, OtaCheckState.timeout);
     },
   );
 

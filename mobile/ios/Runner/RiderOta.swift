@@ -100,6 +100,8 @@ private final class RiderOta: NSObject, CBCentralManagerDelegate, CBPeripheralDe
   private var pending = [Data]()
   private var authenticated = false
   private var started = false
+  private enum Probe { case off, ready, waiting }
+  private var probe = Probe.off
   private var closed = false
   private let service = CBUUID(string: "AE00")
   private let writeID = CBUUID(string: "AE01")
@@ -150,6 +152,7 @@ private final class RiderOta: NSObject, CBCentralManagerDelegate, CBPeripheralDe
     onLoader = true
     waitingForDisconnect = false
     started = false
+    probe = .off
     authenticated = false
     auth.stopAuthPair()
     manager.resetOTAManager()
@@ -252,8 +255,14 @@ private final class RiderOta: NSObject, CBCentralManagerDelegate, CBPeripheralDe
       fail("AE02", "无法接收升级数据")
       return
     }
-    if authenticated { manager.cmdOtaDataReceive(value) }
-    else { auth.inputPairData(value) }
+    if authenticated {
+      if probe == .waiting {
+        channel.invokeMethod("check", arguments: [
+          "id": id, "loader": onLoader, "reply": FlutterStandardTypedData(bytes: value)
+        ])
+      }
+      manager.cmdOtaDataReceive(value)
+    } else { auth.inputPairData(value) }
   }
 
   func hash(onPairOutputData data: Data) { otaDataSend(data) }
@@ -282,7 +291,21 @@ private final class RiderOta: NSObject, CBCentralManagerDelegate, CBPeripheralDe
   private func drain() {
     guard let peripheral, let tx else { return }
     while !pending.isEmpty && peripheral.canSendWriteWithoutResponse {
-      peripheral.writeValue(pending.removeFirst(), for: tx, type: .withoutResponse)
+      let chunk = pending.removeFirst()
+      peripheral.writeValue(chunk, for: tx, type: .withoutResponse)
+      // Only observe actual RCSP command submissions, never the pairing data
+      // or the contents of firmware blocks. A BLE write is not a device reply.
+      if probe != .off, chunk.count >= 8, chunk.starts(with: [0xfe, 0xdc, 0xba]) {
+        let op = chunk[4]
+        if chunk[3] & 0x80 != 0 && (op == 0xe1 || op == 0xe2) {
+          probe = .waiting
+          channel.invokeMethod("check", arguments: [
+            "id": id, "loader": onLoader, "op": Int(op), "sn": Int(chunk[7])
+          ])
+        } else {
+          probe = op == 0xe5 ? .off : .ready
+        }
+      }
     }
   }
 
@@ -309,7 +332,8 @@ private final class RiderOta: NSObject, CBCentralManagerDelegate, CBPeripheralDe
         }
       }
       self.started = true
-      self.progress(self.onLoader ? "writing" : "checking")
+      self.probe = .ready
+      self.progress("checking")
       manager.cmdOTAData(self.package.firmware)
       if !self.onLoader {
         // The SDK can time out on E1/E2 without a terminal callback when
@@ -332,6 +356,7 @@ private final class RiderOta: NSObject, CBCentralManagerDelegate, CBPeripheralDe
     let code = String(format: "0x%02X", result.rawValue)
     switch result {
     case .preparing, .prepared:
+      probe = .off
       transferStarted = true
       progress("preparing", result == .prepared ? 1 : fraction)
     case .reconnect, .reconnectWithMacAddr:
@@ -348,6 +373,7 @@ private final class RiderOta: NSObject, CBCentralManagerDelegate, CBPeripheralDe
       waitingForDisconnect = true
       if peripheral == nil { scanForLoader() }
     case .upgrading:
+      probe = .off
       transferStarted = true
       progress("writing", fraction)
     case .success, .reboot:

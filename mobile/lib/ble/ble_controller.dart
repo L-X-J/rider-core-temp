@@ -14,6 +14,7 @@ import 'package:icxl_rtemp_companion/models/device_status.dart';
 import 'package:icxl_rtemp_companion/models/temp_sample.dart';
 import 'package:icxl_rtemp_companion/ota/compatibility.dart';
 import 'package:icxl_rtemp_companion/ota/firmware.dart';
+import 'package:icxl_rtemp_companion/ota/ota_checks.dart';
 import 'package:icxl_rtemp_companion/ota/ota_updater.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -604,8 +605,9 @@ class BleController extends ChangeNotifier {
   Future<String?> upgradeFirmware(
     OtaTarget target,
     FirmwarePackage package,
-    OtaProgress progress,
-  ) async {
+    OtaProgress progress, {
+    OtaCheckListener? onChecks,
+  }) async {
     final reason = packageBlockReason(target, package);
     if (reason != null) throw OtaException(reason);
     final device = _device;
@@ -670,7 +672,9 @@ class BleController extends ChangeNotifier {
         throw const OtaException('未能安全切换到升级连接，请重新连接设备。');
       }
       try {
-        await OtaUpdater().install(target.deviceId, package, progress);
+        await OtaUpdater(
+          onChecks: onChecks,
+        ).install(target.deviceId, package, progress);
       } on OtaPreflightException catch (error) {
         if (!_disposed && _session == handoff) {
           progress(OtaPhase.restoring, null);
@@ -705,8 +709,9 @@ class BleController extends ChangeNotifier {
 
   Future<String?> resumeFirmware(
     OtaRecovery record,
-    OtaProgress progress,
-  ) async {
+    OtaProgress progress, {
+    OtaCheckListener? onChecks,
+  }) async {
     if (_disposed ||
         _mockMode ||
         _upgrading ||
@@ -721,7 +726,7 @@ class BleController extends ChangeNotifier {
     _recovery = null;
     final handoff = ++_session;
     try {
-      await OtaUpdater().resume(record, progress);
+      await OtaUpdater(onChecks: onChecks).resume(record, progress);
       return await _restoreAfterOta(
         BluetoothDevice.fromId(record.original),
         handoff,

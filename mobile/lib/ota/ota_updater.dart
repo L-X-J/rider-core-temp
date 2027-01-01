@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:icxl_rtemp_companion/ota/firmware.dart';
+import 'package:icxl_rtemp_companion/ota/ota_checks.dart';
 
 enum OtaPhase {
   connecting,
@@ -32,6 +33,9 @@ typedef OtaRecovery = ({
 /// Only the native SDK's terminal callback completes start. File-check and
 /// loader progress can both reach 100% before the firmware has been applied.
 class OtaUpdater {
+  OtaUpdater({this.onChecks});
+
+  final OtaCheckListener? onChecks;
   static const _channel = MethodChannel('com.icxl.rtemp/ota');
   static int _nextId = 0;
   static bool _active = false;
@@ -106,6 +110,7 @@ class OtaUpdater {
     if (_active) throw const OtaException('已有升级正在进行。');
     _active = true;
     final id = ++_nextId;
+    final checks = OtaCheckTracker(onChecks);
     final stalled = Completer<bool?>();
     Timer? watchdog;
     void report(OtaPhase phase, double? fraction) {
@@ -125,12 +130,15 @@ class OtaUpdater {
     try {
       _channel.setMethodCallHandler((call) async {
         final event = call.arguments;
-        if (call.method != 'progress' ||
-            event is! Map ||
-            event['id'] != id ||
-            stalled.isCompleted) {
+        if (event is! Map || event['id'] != id || stalled.isCompleted) {
           return;
         }
+        // Diagnostics must never extend the watchdog or change the OTA phase.
+        if (call.method == 'check') {
+          checks.observe(event);
+          return;
+        }
+        if (call.method != 'progress') return;
         final phase = OtaPhase.values.asNameMap()[event['phase']];
         final value = event['fraction'];
         if (phase != null) {
@@ -149,7 +157,12 @@ class OtaUpdater {
       ]);
       if (success != true) throw const OtaException('未收到升级完成确认。');
     } on PlatformException catch (error) {
-      final message = '${error.message ?? '升级失败'}（${error.code}）';
+      final preflight = error.code == 'preflight';
+      // Android's SDK reports SUB_ERR_SEND_TIMEOUT with the command opcode.
+      checks.finish(timeout: preflight || error.code.startsWith('0x3007 / '));
+      final message = preflight
+          ? checks.timeoutMessage
+          : '${error.message ?? '升级失败'}（${error.code}）';
       if (error.details case {'beforeTransfer': true} when method == 'start') {
         throw OtaPreflightException(message);
       }
@@ -159,6 +172,7 @@ class OtaUpdater {
     } finally {
       watchdog?.cancel();
       _channel.setMethodCallHandler(null);
+      checks.finish(timeout: stalled.isCompleted);
       try {
         if (stalled.isCompleted) {
           await _channel

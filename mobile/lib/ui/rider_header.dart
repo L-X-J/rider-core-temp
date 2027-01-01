@@ -5,10 +5,18 @@ import 'package:icxl_rtemp_companion/theme/app_theme.dart';
 
 /// A section through the strap and sensor. Only an active scan emits waves.
 class RiderHeader extends StatefulWidget {
-  const RiderHeader({super.key, this.scanning = false, this.detail = false});
+  const RiderHeader({
+    super.key,
+    this.scanning = false,
+    this.detail = false,
+    this.display,
+    this.progress,
+  }) : assert(display == null || detail);
 
   final bool scanning;
   final bool detail;
+  final Widget? display;
+  final double? progress;
 
   @override
   State<RiderHeader> createState() => _RiderHeaderState();
@@ -53,15 +61,44 @@ class _RiderHeaderState extends State<RiderHeader>
 
   @override
   Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: RepaintBoundary(
+    final display = widget.display;
+    final painter = _SensorPainter(
+      _pulse,
+      scanning: widget.scanning,
+      detail: widget.detail,
+      hasDisplay: display != null,
+      progress: widget.progress,
+    );
+    return RepaintBoundary(
+      child: SizedBox(
+        height: display != null
+            ? 178
+            : widget.detail
+            ? 138
+            : 214,
+        width: double.infinity,
         child: CustomPaint(
-          size: Size(double.infinity, widget.detail ? 138 : 214),
-          painter: _SensorPainter(
-            _pulse,
-            scanning: widget.scanning,
-            detail: widget.detail,
-          ),
+          painter: painter,
+          child: display == null
+              ? null
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final scale = painter.scaleFor(constraints.maxWidth);
+                    return Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom: 24 * scale + AppTokens.groundDetail / 2,
+                        ),
+                        child: SizedBox(
+                          width: 126 * scale,
+                          height: 58 * scale,
+                          child: FittedBox(child: display),
+                        ),
+                      ),
+                    );
+                  },
+                ),
         ),
       ),
     );
@@ -69,16 +106,34 @@ class _RiderHeaderState extends State<RiderHeader>
 }
 
 class _SensorPainter extends CustomPainter {
-  _SensorPainter(this.pulse, {required this.scanning, required this.detail})
-    : super(repaint: pulse);
+  _SensorPainter(
+    this.pulse, {
+    required this.scanning,
+    required this.detail,
+    required this.hasDisplay,
+    required this.progress,
+  }) : super(repaint: pulse);
   final Animation<double> pulse;
   final bool scanning;
   final bool detail;
+  final bool hasDisplay;
+  final double? progress;
+
+  double scaleFor(double width) => math.min(
+    width / 295,
+    hasDisplay
+        ? 1.32
+        : detail
+        ? 1.0
+        : 1.22,
+  );
 
   @override
   void paint(Canvas canvas, Size size) {
     final ground = detail ? AppTokens.groundDetail : AppTokens.ground;
-    final scale = math.min(size.width / 295, detail ? 1.0 : 1.22);
+    final scale = scaleFor(size.width);
+    // The strap extends past both edges, including in a constrained viewport.
+    canvas.clipRect(Offset.zero & size);
     canvas.translate(size.width / 2, size.height - ground / 2);
     canvas.scale(scale);
     final half = size.width / scale / 2;
@@ -103,7 +158,21 @@ class _SensorPainter extends CustomPainter {
         ..moveTo(74, -46)
         ..cubicTo(108, -46, 121, -22, half + 16, -22);
       line(strap, AppTokens.rubber, 30);
-      line(strap, AppTokens.slate, 18);
+      line(strap, progress == null ? AppTokens.slate : AppTokens.paper, 18);
+      if (progress case final double value) {
+        // Both paths start under the sensor. Fill the left strap inward,
+        // then the right strap outward, following the measured stage only.
+        final path = strap.computeMetrics().first;
+        final start = side < 0 ? (1 - value * 2).clamp(0.0, 1.0) : 0.0;
+        final end = side < 0 ? 1.0 : (value * 2 - 1).clamp(0.0, 1.0);
+        if (end > start) {
+          line(
+            path.extractPath(start * path.length, end * path.length),
+            AppTokens.tan,
+            18,
+          );
+        }
+      }
       for (var d = 0.0; d < 1; d += .16) {
         final x = 104 + (half - 102) * d;
         final y = -41 + 18 * d;
@@ -141,6 +210,14 @@ class _SensorPainter extends CustomPainter {
       AppTokens.slate,
       9,
     );
+    line(
+      Path()
+        ..moveTo(-half, 0)
+        ..lineTo(half, 0),
+      AppTokens.ink,
+      ground / scale,
+    );
+    if (hasDisplay) return;
     final trace = Path()
       ..moveTo(-52, -51)
       ..lineTo(-31, -51)
@@ -193,16 +270,13 @@ class _SensorPainter extends CustomPainter {
         );
       }
     }
-    line(
-      Path()
-        ..moveTo(-half, 0)
-        ..lineTo(half, 0),
-      AppTokens.ink,
-      ground / scale,
-    );
   }
 
   @override
   bool shouldRepaint(_SensorPainter old) =>
-      old.scanning != scanning || old.detail != detail || old.pulse != pulse;
+      old.scanning != scanning ||
+      old.detail != detail ||
+      old.pulse != pulse ||
+      old.hasDisplay != hasDisplay ||
+      old.progress != progress;
 }
