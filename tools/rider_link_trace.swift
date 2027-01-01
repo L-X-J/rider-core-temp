@@ -15,6 +15,16 @@ private enum TraceError: Error, CustomStringConvertible {
     var description: String { switch self { case .invalid(let message): return message } }
 }
 
+// Both versions have a 19-byte header and three trailing UInt16 counters.
+private enum TraceLayout: UInt8 {
+    case v1 = 1, v2 = 2
+
+    var capacity: Int { self == .v1 ? 7 : 10 }
+    var counters: Int { 19 + capacity }
+    var size: Int { counters + 6 }
+    var minimumMTU: Int { size + 2 }
+}
+
 private func hex(_ bytes: some Sequence<UInt8>) -> String {
     bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
 }
@@ -31,21 +41,28 @@ private func parseHex(_ value: String) throws -> Data {
     })
 }
 
-private func decode(_ data: Data) throws -> [String: Any] {
+private func decode(_ data: Data, mtu: Int? = nil) throws -> [String: Any] {
     let b = Array(data)
-    guard b.count == 32 else {
-        throw TraceError.invalid("诊断帧长度应为 32 字节")
+    guard let first = b.first, let layout = TraceLayout(rawValue: first >> 4) else {
+        throw TraceError.invalid("缺少或不支持的诊断帧版本")
     }
-    let version = b[0] >> 4, kind = Int(b[0] & 15)
-    guard version == 1, names.indices.contains(kind) else {
-        throw TraceError.invalid("不支持的诊断帧版本或事件类型")
+    guard b.count == layout.size else {
+        throw TraceError.invalid("v\(layout.rawValue) 诊断帧长度应为 \(layout.size) 字节")
     }
-    var event: [String: Any] = ["version": Int(version), "kind": kind,
+    if let mtu, mtu < layout.minimumMTU {
+        throw TraceError.invalid("v\(layout.rawValue) 诊断要求 ATT MTU 至少为 \(layout.minimumMTU)")
+    }
+    let kind = Int(first & 15)
+    guard names.indices.contains(kind) else { throw TraceError.invalid("不支持的事件类型") }
+    var event: [String: Any] = ["version": Int(layout.rawValue), "kind": kind,
                                "event": names[kind], "raw_hex": hex(b)]
     func u16(_ offset: Int) -> UInt16 { UInt16(b[offset]) | UInt16(b[offset + 1]) << 8 }
     func u32(_ offset: Int) -> UInt32 { UInt32(u16(offset)) | UInt32(u16(offset + 2)) << 16 }
-    let length = Int(b[18] & 15)
-    guard length <= 7 else { throw TraceError.invalid("诊断有效载荷超过 7 字节") }
+    let length = Int(b[18] & 15), offset = Int(b[18] >> 4)
+    guard offset + length <= layout.capacity, offset == 0 || kind == 6 else {
+        throw TraceError.invalid("诊断有效载荷或读取偏移越界")
+    }
+    let counters = layout.counters
     event.merge([
         "core_notify": b[1] & 1 != 0,
         "control_indicate": b[1] & 2 != 0,
@@ -54,9 +71,10 @@ private func decode(_ data: Data) throws -> [String: Any] {
         "generation": Int(b[3]), "connection_handle": String(format: "%04X", u16(4)),
         "event_sequence": Int(u16(6)), "uptime_ms": UInt64(u32(8)),
         "sample_sequence": UInt64(u32(12)), "result": Int(Int16(bitPattern: u16(16))),
-        "read_offset": Int(b[18] >> 4), "payload_length": length,
+        "read_offset": offset, "payload_length": length,
         "payload_hex": hex(b[19..<(19 + length)]),
-        "blocked": Int(u16(26)), "failed": Int(u16(28)), "dropped": Int(u16(30))
+        "blocked": Int(u16(counters)), "failed": Int(u16(counters + 2)),
+        "dropped": Int(u16(counters + 4))
     ]) { _, new in new }
     return event
 }
@@ -76,8 +94,7 @@ private func message(_ text: String) {
 
 // Use the protocol's stable fields to suppress repetitive empty-state polls.
 private func statusSignature(_ data: Data) -> Data {
-    let b = Array(data)
-    return Data(b[0..<8] + b[26..<32])
+    Data(data.prefix(8) + data.suffix(6))
 }
 
 private final class Capture: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
@@ -96,6 +113,7 @@ private final class Capture: NSObject, CBCentralManagerDelegate, CBPeripheralDel
     private var closing = false
     private var closeAcknowledged = false
     private var requestPending = false
+    private var mtu = 0
     private var opened = false
     private var exitCode: Int32 = 0
     private var lastStatus: Data?
@@ -265,9 +283,11 @@ private final class Capture: NSObject, CBCentralManagerDelegate, CBPeripheralDel
             fail("trace_characteristic_missing_or_properties_invalid"); return
         }
         self.characteristic = characteristic
-        // This is the negotiated unacknowledged ATT payload limit, independent
-        // of whether this characteristic permits writes without response.
-        guard peripheral.maximumWriteValueLength(for: .withoutResponse) >= 31 else {
+        // Never probe 2141 before OPEN: that could dequeue another reader's event
+        // on the same Mac. Firmware checks its version's MTU at OPEN. Also verify
+        // the version once we have a response, keeping v1 usable at MTU 34–36.
+        mtu = peripheral.maximumWriteValueLength(for: .withoutResponse) + 3
+        guard mtu >= TraceLayout.v1.minimumMTU else {
             fail("att_mtu_below_34"); return
         }
         requestPending = true
@@ -290,7 +310,13 @@ private final class Capture: NSObject, CBCentralManagerDelegate, CBPeripheralDel
         opened = error == nil
         guard !stopping else { close(); return }
         timeout?.cancel()
-        guard opened else { fail("open_write_failed", error); return }
+        guard opened else {
+            if mtu < TraceLayout.v2.minimumMTU {
+                message("当前 ATT MTU 为 \(mtu)，诊断 v2 至少需要 \(TraceLayout.v2.minimumMTU)。")
+            }
+            fail("open_write_failed", error)
+            return
+        }
         emit(["event": "open_acknowledged"])
         message("30 秒内，保持电池供电，短按设备按键两次以启用诊断。Ctrl-C 关闭并断开。")
         let work = DispatchWorkItem { [weak self] in self?.stop("duration_complete") }
@@ -303,11 +329,13 @@ private final class Capture: NSObject, CBCentralManagerDelegate, CBPeripheralDel
                     error: Error?) {
         guard characteristic.uuid == traceCharacteristic else { return }
         requestPending = false
-        if stopping { close(); return }
-        timeout?.cancel()
+        // A read in flight at Ctrl-C may already have dequeued an event.
+        // Emit it before CLOSE, without cancelling the shutdown deadline.
+        defer { if stopping { close() } }
+        if !stopping { timeout?.cancel() }
         guard error == nil, let data = characteristic.value else { fail("read_failed", error); return }
         do {
-            let event = try decode(data)
+            let event = try decode(data, mtu: mtu)
             let kind = event["kind"] as! Int
             if kind <= 2 {
                 let signature = statusSignature(data)
@@ -321,9 +349,9 @@ private final class Capture: NSObject, CBCentralManagerDelegate, CBPeripheralDel
                 fail("device_session_closed")
                 return
             }
-            read(after: kind <= 2 ? 0.2 : 0)
+            if !stopping { read(after: kind <= 2 ? 0.2 : 0) }
         } catch {
-            emit(["event": "invalid_frame", "raw_hex": hex(data)])
+            emit(["event": "invalid_frame", "raw_hex": hex(data), "reason": String(describing: error)])
             fail("invalid_trace_frame")
         }
     }
@@ -338,7 +366,7 @@ private func offlineChecks() throws {
     b[18] = 7
     b.replaceSubrange(19..<26, with: [0x15, 0x90, 0x0e, 0x40, 0x0d, 0x23, 0x5f])
     b[26] = 1; b[28] = 2; b[30] = 3
-    let event = try decode(Data(b))
+    let event = try decode(Data(b), mtu: 34)
     precondition(event["connection_handle"] as? String == "1234")
     precondition(event["result"] as? Int == -100)
     precondition(event["uptime_ms"] as? UInt64 == 0x12345678)
@@ -354,12 +382,7 @@ private func offlineChecks() throws {
     invalidLength[18] = 8
     var invalidKind = b
     invalidKind[0] = 0x1f
-    for invalid in [Data(), Data([0x11]), Data(repeating: 0, count: 31),
-                    Data(repeating: 0x27, count: 32), Data(invalidLength), Data(invalidKind)] {
-        do { _ = try decode(invalid); throw TraceError.invalid("无效帧未被拒绝") }
-        catch TraceError.invalid(let reason) where reason != "无效帧未被拒绝" { }
-    }
-    b[0] = 0x11
+    b[0] = 0x11; b[18] = 0
     let waiting = try decode(Data(b))
     precondition(waiting["kind"] as? Int == 1)
     var changedTime = b
@@ -373,6 +396,44 @@ private func offlineChecks() throws {
         let decoded = try decode(Data(b))
         precondition(decoded["payload_hex"] as? String == value)
     }
+
+    var v2 = Array(b.prefix(19))
+    v2[0] = 0x27; v2[18] = 9
+    v2 += [0x17, 0x7b, 0x0e, 0xb2, 0x0d, 0, 0, 0x23, 0x51, 0]
+    v2 += [0x34, 0x12, 0x78, 0x56, 0xff, 0xff]
+    let nine = try decode(Data(v2), mtu: 37)
+    precondition(nine["version"] as? Int == 2)
+    precondition(nine["payload_hex"] as? String == "17 7B 0E B2 0D 00 00 23 51")
+    precondition(nine["blocked"] as? Int == 0x1234)
+    precondition(nine["failed"] as? Int == 0x5678)
+    precondition(nine["dropped"] as? Int == 65535)
+    var changedCounter = v2
+    changedCounter[34] = 0
+    precondition(statusSignature(Data(v2)) != statusSignature(Data(changedCounter)))
+    v2[18] = 10; v2[19] = 0x37; v2[28] = 0xff
+    let ten = try decode(Data(v2))
+    precondition(ten["payload_hex"] as? String == "37 7B 0E B2 0D 00 00 23 51 FF")
+    precondition(ten["blocked"] as? Int == 0x1234)
+    precondition(ten["result"] as? Int == -100)
+    var fragment = v2
+    fragment[0] = 0x26; fragment[18] = 0x81
+    fragment[19] = 0x51
+    let copied = try decode(Data(fragment))
+    precondition(copied["read_offset"] as? Int == 8)
+    precondition(copied["payload_hex"] as? String == "51")
+    var oversized = v2
+    oversized[18] = 11
+    fragment[18] = 0x83
+    var unknownVersion = v2
+    unknownVersion[0] = 0x37
+    for invalid in [Data(), Data([0x11]), Data(repeating: 0, count: 31),
+                    Data(repeating: 0x27, count: 32), Data(invalidLength), Data(invalidKind),
+                    Data(b + [0, 0, 0]), Data(v2.dropLast()), Data(oversized),
+                    Data(fragment), Data(unknownVersion)] {
+        precondition((try? decode(invalid)) == nil)
+    }
+    precondition((try? decode(Data(b), mtu: 33)) == nil)
+    precondition((try? decode(Data(v2), mtu: 36)) == nil)
     emit(["event": "offline_self_test_passed"])
 }
 
@@ -380,7 +441,10 @@ private let usage = """
 用法
   ./rider-link-trace --device <Mac 外设 UUID> [--seconds 900] > trace.jsonl
   swift tools/rider_link_trace.swift --decode "<诊断帧 HEX>"
+  ./rider-link-trace --decode-stdin < frames.hex > decoded.jsonl
   swift tools/rider_link_trace.swift --self-test
+支持 2141 v1（32 字节）和 v2（35 字节）。批量解码每行一个完整帧，遇错停止。
+离线 JSON 的 mac_time 是解码时间，原始采集时间请另行保留。
 采集前按 DEBUG.md 编译并嵌入蓝牙用途说明。仅 --device 创建蓝牙会话。
 工具不扫描，退出时请求关闭诊断。
 JSONL 写 stdout，操作提示写 stderr。结果只反映设备侧诊断，不能证明 DURA 解析或保存成功。
@@ -393,6 +457,15 @@ do {
         exit(args.isEmpty ? 2 : 0)
     }
     if args == ["--self-test"] { try offlineChecks(); exit(0) }
+    if args == ["--decode-stdin"] {
+        var number = 0
+        while let line = readLine() {
+            number += 1
+            do { emit(try decode(parseHex(line))) }
+            catch { throw TraceError.invalid("第 \(number) 行，\(error)") }
+        }
+        exit(0)
+    }
     if args.first == "--decode", args.count >= 2 {
         emit(try decode(parseHex(args.dropFirst().joined(separator: " "))))
         exit(0)

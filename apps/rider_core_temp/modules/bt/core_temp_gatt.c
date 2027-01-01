@@ -36,6 +36,10 @@
 #define RIDER_STANDARD_TEMPERATURE_FRAME_SIZE RIDER_TEMP_CODEC_STANDARD_FRAME_SIZE
 #define RIDER_DEBUG_FRAME_MAX           RIDER_TEMP_CODEC_DEBUG_FRAME_SIZE
 
+#if RIDER_LINK_TRACE_ENABLE && RIDER_CORE_FRAME_MAX > RIDER_TRACE_PAYLOAD_MAX
+#error "2141 must carry every 2101 read and notification in full"
+#endif
+
 static u8 rider_adv_data[RIDER_ADV_PACKET_MAX];
 static u8 rider_scan_rsp_data[RIDER_ADV_PACKET_MAX];
 static adv_cfg_t rider_adv_config;

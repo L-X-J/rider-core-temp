@@ -23,24 +23,38 @@ model=$(awk -F'"' '/^#define RIDER_CORE_TEMP_NAME / {print $2}' apps/rider_core_
 name="$model-$version"
 out="${RIDER_DIST:-$root/dist}/firmware"
 factory=0
+dura=0
 if [[ $# == 1 && $1 == --provision-v004 && ${GITHUB_ACTIONS:-} != true ]]; then
     # Local wired fixture only. Never create a distributable UFW in this mode.
     factory=1
     out="${RIDER_DIST:-$root/dist}/factory-v004"
+elif [[ $# == 1 && $1 == --dura-experiment && ${GITHUB_ACTIONS:-} != true ]]; then
+    # Keep the OTA picker's exact model/version filename outside the release set.
+    dura=1
+    out="${RIDER_DIST:-$root/dist}/dura-experiment"
+    [[ ! -e "$out" ]] || { echo "Choose a fresh RIDER_DIST for this experiment" >&2; exit 1; }
+    echo "Local DURA-EXPERIMENT: v004, 2101 Reserved 0000 for all peers, no provisioning"
 elif [[ $# != 0 ]]; then
-    echo "Usage: $0 [--provision-v004 (local only)]" >&2
+    echo "Usage: $0 [--provision-v004 | --dura-experiment] (options local only)" >&2
     exit 2
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 ulimit -Sn 8192
 make -C "$board" -f Makefile -f "$root/scripts/firmware.mk" -j"$(nproc)" \
-    RIDER_PROFILE=v004 RIDER_FACTORY="$factory" TOOL_DIR="$jieli/q32s/bin" BUILD_DIR="$work" rider-package-inputs
+    RIDER_PROFILE=v004 RIDER_FACTORY="$factory" RIDER_DURA_EXPERIMENT="$dura" \
+    TOOL_DIR="$jieli/q32s/bin" BUILD_DIR="$work" rider-package-inputs
 
 cd "$work"
 # Refuse to label an ELF from a different model or revision as this release.
 LC_ALL=C grep -azFxq "$model" rider-v004.elf || { echo "Firmware model missing from ELF" >&2; exit 1; }
 LC_ALL=C grep -azFxq "$version" rider-v004.elf || { echo "Firmware revision missing from ELF" >&2; exit 1; }
+if LC_ALL=C grep -aFq 'DURA-EXPERIMENT: 2101 Reserved 0000' rider-v004.elf; then
+    [[ $dura == 1 ]] || { echo "Unexpected experimental image" >&2; exit 1; }
+elif [[ $dura == 1 ]]; then
+    echo "Experiment marker missing from ELF" >&2
+    exit 1
+fi
 if [[ $factory == 1 ]]; then
     LC_ALL=C grep -aq 'RIDER-FACTORY-V004' rider-v004.elf
     LC_ALL=C grep -azFxq 'RCT1:factory' rider-v004.elf
@@ -100,6 +114,13 @@ mkdir -p "$out"
 cp jl_isd.fw "$out/$name.fw"
 cp "$name.ufw" "$out/"
 cp rider-v004.elf "$out/$name.elf"
+if [[ $dura == 1 ]]; then
+    # Preserve this exact packer's inputs for a separately verified wired kit.
+    mkdir "$out/usb-inputs"
+    cp app.bin isd_config.ini bd19loader.bin cfg_tool.bin flash_params.bin \
+        ota.bin p11_code.bin script.ver tone.cfg uboot.boot "$out/usb-inputs/"
+    (cd "$out/usb-inputs" && sha256sum * > SHA256SUMS)
+fi
 cd "$out"
 sha256sum "$name".{elf,fw,ufw} > SHA256SUMS
 sha256sum -c SHA256SUMS

@@ -150,25 +150,43 @@ static void bytes(u16 peer, u16 att, const u8 *expected, unsigned len)
     struct host_packet *packet = &host_tx[peer][att];
     assert(packet->count && packet->len == len && !memcmp(packet->value, expected, len));
 }
+
+/* Wire expectations are independent of the production encoder and its limits. */
+#if RIDER_DURA_EXPERIMENT
+static const u8 warming[] = {0x17,0xff,0x7f,0x40,0x0d,0,0,0x23,0x5f};
+static const u8 ready[] = {0x17,0x90,0x0e,0x40,0x0d,0,0,0x23,0x5f};
+static const u8 missing[] = {0x16,0xff,0x7f,0,0,0x20,0x5e};
+static const u8 rewear[] = {0x17,0x87,0x0e,0x5a,0x0d,0,0,0x23,0x54};
+static const u8 no_hr[] = {0x07,0xff,0x7f,0x5a,0x0d,0,0,0x13};
+static const u8 neither[] = {0x06,0xff,0x7f,0,0,0x10};
+#else
+static const u8 warming[] = {0x15,0xff,0x7f,0x40,0x0d,0x23,0x5f};
+static const u8 ready[] = {0x15,0x90,0x0e,0x40,0x0d,0x23,0x5f};
+static const u8 missing[] = {0x14,0xff,0x7f,0x20,0x5e};
+static const u8 rewear[] = {0x15,0x87,0x0e,0x5a,0x0d,0x23,0x54};
+static const u8 no_hr[] = {0x05,0xff,0x7f,0x5a,0x0d,0x13};
+static const u8 neither[] = {0x04,0xff,0x7f,0x10};
+#endif
+
 static void read_core(u16 peer, const u8 *expected, unsigned len)
 {
     u8 value[41];
     assert(rider_att_read_callback(peer, 0x000e, 0, NULL, 0) == len);
     assert(rider_att_read_callback(peer, 0x000e, 0, value, sizeof(value)) == len);
     assert(!memcmp(value, expected, len));
-    assert(!(value[0] & 0x22)); /* Reserved and HSI are absent. */
+    assert(!(value[0] & 0x20)); /* No HSI in either firmware. */
     assert(rider_att_read_callback(peer, 0x000e, 2, value, 2) == 2);
     assert(!memcmp(value, expected + 2, 2));
+    value[1] = 0xaa;
+    assert(rider_att_read_callback(peer, 0x000e, len - 1, value, 2) == 1);
+    assert(value[0] == expected[len - 1] && value[1] == 0xaa);
+    assert(!rider_att_read_callback(peer, 0x000e, len, value, sizeof(value)));
     assert(!rider_att_read_callback(peer, 0x000e, len + 1, value, sizeof(value)));
 }
 static void wire(void)
 {
     setup();
     assert(!subscribe(1, 0x000f, 1) && !subscribe(2, 0x0016, 2));
-    const u8 warming[] = {0x15,0xff,0x7f,0x40,0x0d,0x23,0x5f};
-    const u8 ready[] = {0x15,0x90,0x0e,0x40,0x0d,0x23,0x5f};
-    const u8 missing[] = {0x14,0xff,0x7f,0x20,0x5e};
-    const u8 rewear[] = {0x15,0x87,0x0e,0x5a,0x0d,0x23,0x54};
     rider_serve_peers(0);
     bytes(1, 0x000e, warming, sizeof(warming));
     read_core(1, warming, sizeof(warming));
@@ -194,6 +212,15 @@ static void wire(void)
     read_core(2, rewear, sizeof(rewear));
     bytes(2, 0x0015, (u8[]){0,0x87,0x0e,0,0xfe}, 5);
     assert(!host_tx[1][0x0015].count && !host_tx[2][0x000e].count);
+    /* A stale READY candidate may never survive loss of HR or trusted skin. */
+    snapshot(3719, 3418, 0, 1);
+    rider_serve_peers(0);
+    bytes(1, 0x000e, no_hr, sizeof(no_hr));
+    read_core(1, no_hr, sizeof(no_hr));
+    snapshot(3719, 0x7fff, 0, 1);
+    rider_serve_peers(0);
+    bytes(1, 0x000e, neither, sizeof(neither));
+    read_core(1, neither, sizeof(neither));
 }
 static void retry(void)
 {
@@ -212,21 +239,21 @@ static void retry(void)
     rider_serve_peers(0);
     assert(host_tx[1][0x000e].attempts == 2 && !host_tx[1][0x000e].count);
     event(GATT_COMM_EVENT_CAN_SEND_NOW, 0, 0, NULL);
-    bytes(1, 0x000e, (u8[]){0x14,0xff,0x7f,0x20,0x5e}, 5);
+    bytes(1, 0x000e, missing, sizeof(missing));
     /* A timer also retries if the SDK suppresses CAN_SEND_NOW. */
     assert(!subscribe(1, 0x000f, 1));
     host_return[1][0x000e] = GATT_CMD_RET_BUSY;
     rider_serve_peers(0);
     snapshot(3719, 3418, 84, 1);
     rider_serve_peers(1);
-    bytes(1, 0x000e, (u8[]){0x15,0x87,0x0e,0x5a,0x0d,0x23,0x54}, 7);
+    bytes(1, 0x000e, rewear, sizeof(rewear));
     /* Indication waiting for its own peer's confirmation must not block CORE. */
     assert(!subscribe(1, 0x0016, 2));
     rider_serve_peers(0);
     unsigned count = host_tx[1][0x0015].count;
     snapshot(3719, 0x7fff, 94, 1);
     rider_serve_peers(0);
-    bytes(1, 0x000e, (u8[]){0x14,0xff,0x7f,0x20,0x5e}, 5);
+    bytes(1, 0x000e, missing, sizeof(missing));
     assert(host_tx[1][0x0015].count == count);
     confirm(2, 0x0015);
     rider_serve_peers(0);
@@ -347,7 +374,8 @@ static void control_busy(void)
     rider_serve_peers(0);
     /* A CP-specific stack failure cannot defer CORE withdrawal. The pending
      * CP response still has priority over starting a new HTS indication. */
-    bytes(1, 0x000e, (u8[]){0x14,0xff,0x7f,0x20,0x5e}, 5);
+    bytes(1, 0x000e, missing, sizeof(missing));
+    bytes(2, 0x000e, missing, sizeof(missing));
     assert(host_tx[1][0x000e].count == 2 && !host_tx[1][0x0011].count);
     assert(host_tx[2][0x000e].count == 2 && host_tx[1][0x0015].count == 1);
     rider_serve_peers(0);
@@ -360,23 +388,25 @@ static void control_busy(void)
 }
 
 #if RIDER_LINK_TRACE_ENABLE
-static u8 record[32];
+static u8 record[35]; /* 2141 v2 */
 static int trace_command(u16 peer, u8 cmd)
 {
     return write_value(peer, 0x0036, &cmd, 1);
 }
 static void poll_trace(u16 peer, u8 kind)
 {
-    assert(rider_att_read_callback(peer, 0x0036, 0, NULL, 0) == 32);
-    assert(rider_att_read_callback(peer, 0x0036, 0, record, sizeof(record)) == 32);
-    assert(record[0] == (0x10 | kind));
-    if (!kind) assert(!memcmp(record + 1, (u8[31]){0}, 31));
+    assert(rider_att_read_callback(peer, 0x0036, 0, NULL, 0) == sizeof(record));
+    assert(rider_att_read_callback(peer, 0x0036, 0, record, sizeof(record)) == sizeof(record));
+    assert(record[0] == (0x20 | kind));
+    if (!kind) assert(!memcmp(record + 1, (u8[34]){0}, 34));
 }
 static void privacy(void)
 {
     setup();
     assert(trace_command(2, 1) == 3); /* Default MTU cannot read an atomic record. */
-    event(GATT_COMM_EVENT_MTU_EXCHANGE_COMPLETE, 2, 34, NULL);
+    event(GATT_COMM_EVENT_MTU_EXCHANGE_COMPLETE, 2, 36, NULL);
+    assert(trace_command(2, 1) == 3);
+    event(GATT_COMM_EVENT_MTU_EXCHANGE_COMPLETE, 2, 37, NULL);
     charge = RIDER_CHARGE_ACTIVE;
     assert(trace_command(2, 1) == 3);
     charge = RIDER_CHARGE_UNPLUGGED;
@@ -449,50 +479,57 @@ static void trace_events(void)
     poll_trace(2, 7);
     assert(record[2] == 0x11 && !memcmp(record + 19, (u8[]){0x80,0x13,1}, 3));
     poll_trace(2, 7);
-    assert(record[2] == 0x0e && record[18] == 7 && !memcmp(record + 19, host_tx[1][14].value, 7));
+    assert(record[2] == 0x0e && record[18] == sizeof(warming));
+    bytes(1, 14, record + 19, record[18]);
     confirm(1, 0x11);
     poll_trace(2, 9);
     assert(record[2] == 0x11 && !record[16]);
     host_snapshot.sequence = 6151;
     host_now = 0x12345677;
     snapshot(3728, 3392, 95, 1);
-    const u8 ready[] = {0x15,0x90,0x0e,0x40,0x0d,0x23,0x5f};
     /* Restart after the clock jump. Probes, short reads and the observer's
      * own 2101 traffic must never create or consume a trace event. */
     poll_trace(2, 0);
     assert(!trace_command(2, 1));
     host_keys += 2;
     poll_trace(2, 3);
-    read_core(2, ready, 7);
-    read_core(1, ready, 7);
-    assert(!rider_att_read_callback(2, 0x36, 1, record, 31));
-    assert(!rider_att_read_callback(2, 0x36, 0, record, 31));
+    read_core(2, ready, sizeof(ready));
+    read_core(1, ready, sizeof(ready));
+    assert(!rider_att_read_callback(2, 0x36, 1, record, sizeof(record)));
+    assert(!rider_att_read_callback(2, 0x36, 0, record, sizeof(record) - 1));
     poll_trace(2, 6);
-    const u8 expected[32] = {0x16,3,14,1,1,0,2,0,0x78,0x56,0x34,0x12,
-                             0x08,0x18,0,0,0,0,7,0x15,0x90,0x0e,0x40,0x0d,0x23,0x5f};
-    assert(!memcmp(record, expected, 32));
+    u8 expected[35] = {0x26,3,14,1,1,0,2,0,0x78,0x56,0x34,0x12,
+                       0x08,0x18,0,0,0,0,sizeof(ready)};
+    memcpy(expected + 19, ready, sizeof(ready));
+    assert(!memcmp(record, expected, sizeof(expected)));
     poll_trace(2, 6);
     assert(record[18] == 0x22 && !memcmp(record + 19, ready + 2, 2));
+    poll_trace(2, 6);
+    assert((record[18] >> 4) == sizeof(ready) - 1 && (record[18] & 15) == 1);
+    assert(record[19] == ready[sizeof(ready) - 1]);
     poll_trace(2, 2);
-    host_space[1] = 0;
+    host_space[1] = sizeof(ready) - 1;
     rider_serve_peers(0);
     poll_trace(2, 8);
-    assert(record[26] == 1 && !record[28] && !memcmp(record + 19, ready, 7));
-    host_space[1] = 512;
+    assert(record[29] == 1 && !record[31] && record[18] == sizeof(ready));
+    assert(!memcmp(record + 19, ready, sizeof(ready)));
+    host_space[1] = sizeof(ready);
     host_return[1][14] = GATT_CMD_RET_BUSY;
     rider_serve_peers(0);
     poll_trace(2, 7);
-    assert((int16_t)little_endian_read_16(record, 16) == -100 && record[28] == 1);
+    assert((int16_t)little_endian_read_16(record, 16) == -100 && record[31] == 1);
+    assert(record[18] == sizeof(ready) && !memcmp(record + 19, ready, sizeof(ready)));
     snapshot(3728, 0x7fff, 94, 1);
     rider_serve_peers(0);
     poll_trace(2, 7);
-    assert(!record[16] && record[18] == 5 && record[26] == 1 && record[28] == 1);
-    assert(!memcmp(record + 19, (u8[]){0x14,0xff,0x7f,0x20,0x5e,0,0}, 7));
+    assert(!record[16] && record[18] == sizeof(missing) && record[29] == 1 && record[31] == 1);
+    assert(!memcmp(record + 19, missing, sizeof(missing)));
+    assert(!memcmp(record + 19 + sizeof(missing), (u8[10]){0}, 10 - sizeof(missing)));
     disconnect_peer(1);
     connect_peer(1);
     poll_trace(2, 4);
     poll_trace(2, 3);
-    assert(!record[1] && record[3] == 2 && !record[26] && !record[28]);
+    assert(!record[1] && record[3] == 2 && !record[29] && !record[31]);
     assert(!subscribe(1, 0x0016, 2));
     poll_trace(2, 5);
     assert(record[1] == 4);
@@ -508,9 +545,47 @@ static void trace_events(void)
     poll_trace(2, 5);
     assert(little_endian_read_16(record, 6) == number + 4);
     for (int i = 0; i < 11; ++i) poll_trace(2, 5);
-    assert(record[30] == 3);
+    assert(little_endian_read_16(record, 33) == 3);
+    /* Unrepresentable events leave visible gaps, never a shortened payload. */
+    number = little_endian_read_16(record, 6);
+    rider_trace_event(1, TRACE_READ, 14, 0, 0, 0, (u8[11]){0}, 11);
+    rider_trace_event(1, TRACE_READ, 14, 0, 0, 0, NULL, 1);
+    rider_trace_event(1, TRACE_READ, 14, 0, 0, 16, ready, 1);
+    poll_trace(2, 2);
+    assert(little_endian_read_16(record, 6) == number + 3);
+    assert(little_endian_read_16(record, 33) == 6);
     assert(!trace_command(2, 0));
     poll_trace(2, 0);
+}
+
+/* Offline v2 decoder fixture only. The simulated 10-byte packet never enters
+ * the temperature encoder or a radio. Exercise both bytes of every counter. */
+static void trace10(void)
+{
+    const u8 packet[] = {0x37,0x7b,0x0e,0xb2,0x0d,0,0,0x23,0x51,0xff};
+    setup();
+    assert(!subscribe(1, 0x000f, 1));
+    event(GATT_COMM_EVENT_MTU_EXCHANGE_COMPLETE, 2, 37, NULL);
+    assert(!trace_command(2, 1));
+    host_keys += 2;
+    poll_trace(2, 3);
+    for (unsigned i = 0; i < 257; ++i) {
+        rider_trace_event(1, TRACE_BLOCKED, 14, GATT_CMD_RET_BUSY, 0, 0, packet, sizeof(packet));
+    }
+    for (unsigned i = 0; i < 258; ++i) {
+        rider_trace_event(1, TRACE_TX, 14, GATT_CMD_OPT_FAIL, 0x12345678, 0, packet, sizeof(packet));
+    }
+    for (unsigned i = 0; i < 12; ++i) {
+        poll_trace(2, 7);
+        assert(record[18] == 10 && !memcmp(record + 19, packet, 10));
+    }
+    assert((int16_t)little_endian_read_16(record, 16) == -98);
+    assert(little_endian_read_16(record, 6) == 516);
+    assert(little_endian_read_16(record, 29) == 257);
+    assert(little_endian_read_16(record, 31) == 258);
+    assert(little_endian_read_16(record, 33) == 503);
+    for (unsigned i = 0; i < sizeof(record); ++i) printf("%02X", record[i]);
+    puts("");
 }
 #endif
 
@@ -522,6 +597,10 @@ int main(int argc, char **argv)
         return 0;
     }
 #if RIDER_LINK_TRACE_ENABLE
+    if (!strcmp(argv[1], "trace10")) {
+        trace10();
+        return 0;
+    }
     if (!strcmp(argv[1], "privacy")) privacy();
     else if (!strcmp(argv[1], "trace")) trace_events();
     else

@@ -53,7 +53,15 @@ static void assert_core_bytes(const rider_temperature_snapshot_t *snapshot,
     uint8_t frame[RIDER_TEMP_CODEC_CORE_FRAME_MAX];
     unsigned n = rider_encode_core_temperature_frame(
         frame, sizeof(frame), rider_core_frame_value(snapshot), snapshot);
+#if RIDER_DURA_EXPERIMENT
+    unsigned at = (expected[0] & 1) ? 5 : 3;
+    assert(n == size + 2 && frame[0] == (expected[0] | 2));
+    assert(!memcmp(frame + 1, expected + 1, at - 1));
+    assert(!frame[at] && !frame[at + 1]);
+    assert(!memcmp(frame + at + 2, expected + at, size - at));
+#else
     assert(n == size && !memcmp(frame, expected, n));
+#endif
 }
 
 static void dump_frame(const char *label, const char *uuid, const uint8_t *p, unsigned n)
@@ -72,7 +80,12 @@ static void check_frames(const char *label, unsigned valid_skin, unsigned valid_
     assert(rider_skin_available(&s) == valid_skin);
     assert(rider_core_frame_value_available(&s) == valid_core);
     unsigned n = rider_encode_core_temperature_frame(data, sizeof(data), core, &s);
+#if RIDER_DURA_EXPERIMENT
+    assert(n == (valid_skin ? 9 : 7) && data[0] == (valid_skin ? 0x17 : 0x16));
+    assert(!data[n - 4] && !data[n - 3]);
+#else
     assert(n == (valid_skin ? 7 : 5) && data[0] == (valid_skin ? 0x15 : 0x14));
+#endif
     assert(data[1] == (uint8_t)core && data[2] == (uint8_t)(core >> 8));
     /* This ride uses constant HR for >15 s, lowering Good to Fair. */
     assert(data[n - 2] == (valid_skin ? 0x22 : 0x20) && data[n - 1] == 140);

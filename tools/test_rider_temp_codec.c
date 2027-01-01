@@ -5,6 +5,50 @@
 
 #include "rider_temp_codec.h"
 
+enum { EXTRA = RIDER_DURA_EXPERIMENT ? 2 : 0 };
+
+/* Independent golden bytes for the three simulated FIT plateaus. */
+static void test_layout_vectors(void)
+{
+    static const struct {
+        int16_t core, skin;
+        uint8_t ordinary[7], experiment[9];
+    } vectors[] = {
+        {3707, 3506, {0x15,0x7b,0x0e,0xb2,0x0d,0x23,0x51},
+                     {0x17,0x7b,0x0e,0xb2,0x0d,0,0,0x23,0x51}},
+        {3752, 3446, {0x15,0xa8,0x0e,0x76,0x0d,0x23,0x51},
+                     {0x17,0xa8,0x0e,0x76,0x0d,0,0,0x23,0x51}},
+        {3684, 3483, {0x15,0x64,0x0e,0x9b,0x0d,0x23,0x51},
+                     {0x17,0x64,0x0e,0x9b,0x0d,0,0,0x23,0x51}},
+    };
+    rider_temperature_snapshot_t s = {
+        .skin_valid = 1, .data_freshness = RIDER_TEMP_FRESHNESS_FRESH,
+        .quality = RIDER_TEMP_QUALITY_GOOD, .heart_rate_valid = 1, .heart_rate = 81,
+    };
+    uint8_t frame[10];
+    assert(RIDER_TEMP_CODEC_CORE_FRAME_MAX == 7 + EXTRA);
+    for (unsigned i = 0; i < sizeof(vectors) / sizeof(vectors[0]); ++i) {
+        s.skin_temperature_centi = vectors[i].skin;
+        unsigned n = rider_encode_core_temperature_frame(frame, sizeof(frame), vectors[i].core, &s);
+        assert(n == 7 + EXTRA);
+        assert(!memcmp(frame, EXTRA ? vectors[i].experiment : vectors[i].ordinary, n));
+    }
+    /* Every optional combination must reject short buffers without writing. */
+    for (unsigned mask = 0; mask < 4; ++mask) {
+        s.skin_valid = mask & 1;
+        s.heart_rate_valid = mask >> 1;
+        unsigned need = 4 + EXTRA + 2 * s.skin_valid + s.heart_rate_valid;
+        memset(frame, 0xa5, sizeof(frame));
+        assert(!rider_encode_core_temperature_frame(NULL, need, 0x7fff, &s));
+        for (unsigned size = 0; size < need; ++size) {
+            assert(!rider_encode_core_temperature_frame(frame, size, 0x7fff, &s));
+            for (unsigned j = 0; j < sizeof(frame); ++j) assert(frame[j] == 0xa5);
+        }
+        assert(rider_encode_core_temperature_frame(frame, need, 0x7fff, &s) == need);
+        assert(frame[need] == 0xa5 && !(frame[0] & 0x20));
+    }
+}
+
 static void test_control_point_vectors(void)
 {
     const uint8_t update[] = {0x13, 0xa8}, zero[] = {0x13, 0};
@@ -35,11 +79,11 @@ static void test_core_frame_keeps_centi_degree_precision(void)
     length = rider_encode_core_temperature_frame(frame, sizeof(frame),
                                                   3675, &snapshot);
 
-    assert(length == 6);
-    assert(frame[0] == 0x05);
+    assert(length == 6 + EXTRA);
+    assert(frame[0] == (EXTRA ? 0x07 : 0x05));
     assert(frame[1] == 0x5b && frame[2] == 0x0e); /* 36.75 C */
     assert(frame[3] == 0x42 && frame[4] == 0x0e); /* 36.50 C */
-    assert(frame[5] == 0x13); /* Good + HR supported, no HR signal. */
+    assert(frame[5 + EXTRA] == 0x13); /* Good + HR supported, no HR signal. */
 }
 
 /** Verify official HR reception state and the optional HR payload byte. */
@@ -59,17 +103,17 @@ static void test_core_frame_reports_received_heart_rate(void)
     length = rider_encode_core_temperature_frame(frame, sizeof(frame),
                                                   3750, &snapshot);
 
-    assert(length == 7);
-    assert(frame[0] == 0x15); /* Skin, Quality & State, and HR are present. */
-    assert(frame[5] == 0x23); /* Good + receiving HR signal. */
-    assert(frame[6] == 160);
+    assert(length == 7 + EXTRA);
+    assert(frame[0] == (EXTRA ? 0x17 : 0x15));
+    assert(frame[5 + EXTRA] == 0x23); /* Good + receiving HR signal. */
+    assert(frame[6 + EXTRA] == 160);
     assert(rider_core_data_quality_for_recording(&snapshot) == 3);
     snapshot.heart_rate_used = 1;
     assert(rider_core_data_quality_for_recording(&snapshot) == 19);
     snapshot.heart_rate_constant = 1;
     assert(rider_core_data_quality_for_recording(&snapshot) == 18);
-    assert(rider_encode_core_temperature_frame(frame, sizeof(frame), 3750, &snapshot) == 7);
-    assert(frame[5] == 0x22);
+    assert(rider_encode_core_temperature_frame(frame, sizeof(frame), 3750, &snapshot) == 7 + EXTRA);
+    assert(frame[5 + EXTRA] == 0x22);
 }
 
 /** Trusted skin remains exportable while Core is explicitly unavailable. */
@@ -83,7 +127,7 @@ static void test_core_frame_keeps_skin_during_core_warmup(void)
     snapshot.skin_temperature_centi = 3450;
     snapshot.quality = RIDER_TEMP_QUALITY_GOOD;
     assert(rider_encode_core_temperature_frame(frame, sizeof(frame), 0x7fff,
-                                               &snapshot) == 6);
+                                               &snapshot) == 6 + EXTRA);
     assert(frame[1] == 0xff && frame[2] == 0x7f);
     assert(frame[3] == 0x7a && frame[4] == 0x0d);
 }
@@ -98,14 +142,19 @@ static void test_core_ready_and_skin_withdrawal(void)
         .heart_rate_valid = 1, .heart_rate = 76, .heart_rate_used = 1,
     };
     uint8_t frame[RIDER_TEMP_CODEC_CORE_FRAME_MAX];
+#if RIDER_DURA_EXPERIMENT
+    uint8_t expected[] = {0x17, 0x7a, 0x0e, 0x99, 0x0d, 0, 0, 0x23, 0x4c};
+    const uint8_t withdrawn[] = {0x16, 0xff, 0x7f, 0, 0, 0x20, 0x4c};
+#else
     uint8_t expected[] = {0x15, 0x7a, 0x0e, 0x99, 0x0d, 0x23, 0x4c};
     const uint8_t withdrawn[] = {0x14, 0xff, 0x7f, 0x20, 0x4c};
+#endif
 
     assert(!rider_encode_core_temperature_frame(frame, sizeof(expected) - 1, 3706, &s));
     assert(rider_encode_core_temperature_frame(frame, sizeof(frame), 3706, &s) == sizeof(expected));
     assert(!memcmp(frame, expected, sizeof(expected)));
     s.quality = RIDER_TEMP_QUALITY_FAIR;
-    expected[5] = 0x22;
+    expected[5 + EXTRA] = 0x22;
     assert(rider_encode_core_temperature_frame(frame, sizeof(frame), 3706, &s) == sizeof(expected));
     assert(!memcmp(frame, expected, sizeof(expected)));
 
@@ -220,6 +269,7 @@ static void test_debug_frame_uses_unavailable_sentinel(void)
 int main(void)
 {
     test_control_point_vectors();
+    test_layout_vectors();
     test_core_frame_keeps_centi_degree_precision();
     test_core_frame_reports_received_heart_rate();
     test_core_frame_keeps_skin_during_core_warmup();

@@ -10,6 +10,7 @@ enum rider_trace_kind {
 };
 
 #if RIDER_LINK_TRACE_ENABLE
+#define RIDER_TRACE_PAYLOAD_MAX 10
 void rider_trace_reset(void);
 void rider_trace_expire(void);
 int rider_trace_write(uint16_t peer, uint16_t mtu, const uint8_t *cmd, uint16_t len);

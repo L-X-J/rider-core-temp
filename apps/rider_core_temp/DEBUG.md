@@ -24,7 +24,7 @@ Rider 的 boot/OTA 调试和应用日志统一复用 `PA0 / 115200`（排障配�
 
 ### 烧录版本确认
 
-当前固件版本为 `0.6.5`，唯一真相源是 `include/rider_core_temp.h` 中的 `RIDER_CORE_TEMP_FIRMWARE_VERSION`。`app_main()` 会初始化 J12 板级诊断并启动 BLE；当前 `RIDER_POWER_KEY_ENABLE=1`，穿戴板的 PA1 电源键执行两秒开机确认、运行态扫描和长按软关机。启动日志中的 Firmware Revision 直接引用该版本宏，BLE Device Information `0x2A26` 也应返回同一版本。
+当前固件版本为 `0.6.6`，唯一真相源是 `include/rider_core_temp.h` 中的 `RIDER_CORE_TEMP_FIRMWARE_VERSION`。`app_main()` 会初始化 J12 板级诊断并启动 BLE；当前 `RIDER_POWER_KEY_ENABLE=1`，穿戴板的 PA1 电源键执行两秒开机确认、运行态扫描和长按软关机。启动日志中的 Firmware Revision 直接引用该版本宏，BLE Device Information `0x2A26` 也应返回同一版本。
 
 升级前读 [`2131`](docs/BLE_PROTOCOL.md#升级兼容性)。有线登记镜像在串口输出 `RIDER-FACTORY-V004`，写入后读回应为 `RCT1:factory`。换回普通镜像并冷启动后，`RCT1:v004:rlog64-v1` 表示登记和分区均已确认。App 1.6.3 起研发期间允许未登记设备升级，升级成功不能证明设备已登记。需要核实登记时，按[首次登记步骤](../../docs/build.md#首次登记-v004)核对 VM、BTIF 及实物。分区异常时先核对 RLOG 挂载和打包地址。保留串口版本与 `2A26` 回读记录，分享前移除设备地址。
 
@@ -115,7 +115,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tools/test_rider_core_temp_serial.
 
 ### 片内充电与射频验证
 
-1. 在符合[硬件验收要求](../../hardware/README.md#v004-片内充电与-usb-烧录)的板上核对 `Firmware name: OCBT-T1`、`Firmware version: 0.6.5` 和 `BLE TX level=10`。在相同位置、佩戴方向和电量下对比旧版的 RSSI、掉线次数、功耗和低电压复位记录。档位日志只能确认配置。
+1. 在符合[硬件验收要求](../../hardware/README.md#v004-片内充电与-usb-烧录)的板上核对 `Firmware name: OCBT-T1`、`Firmware version: 0.6.6` 和 `BLE TX level=10`。在相同位置、佩戴方向和电量下对比旧版的 RSSI、掉线次数、功耗和低电压复位记录。档位日志只能确认配置。
 2. 分别从插线冷启动和运行中插线开始。串口 `charger event=… state=…` 中的 `state` 应与 [调试帧](docs/BLE_PROTOCOL.md#充电状态) 的 `frame[36] >> 4` 一致。以 `state` 判定状态，SDK 事件编号单独记录。电量不变时也要检查更新。
 3. 正常充电应为 2，红灯常亮。充满应为 3，只有 PA8 常亮。后续 `CHARGE_CLOSE` 不应清除充满提示。短按时检查电源提示优先，释放后恢复。拔线后为 1，恢复 BLE 和温度灯。长按关机后确认停充、灭灯，重新插线验证唤醒。
 4. 输入异常为 4，校准不通过或使能失败为 5，两种情况均只闪红灯。若 M601 的两个标志均为 1，正常充电、充满、拔线的字节 36 应依次为 `23`、`33`、`13`（十六进制）。需另外测量电池端电压、电流和温升。
@@ -137,7 +137,9 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tools/test_rider_core_temp_serial.
 
 ### 无串口链路诊断
 
-0.6.5 普通 v004 固件的 [2141](docs/BLE_PROTOCOL.md#逐连接诊断) 默认不采集。适用于只接 DURA 和 Mac 的受控台架。Mac 仅轮询诊断，保留 DURA 自己选择的温度通道。无需让 Mac 写入心率或订阅温度。诊断以 BLE 连接为权限边界，同一 Mac 上复用连接的进程共享权限。不要同时运行多个读者。记录含心率和温度，留在本机。
+0.6.6 v004 固件的 [2141](docs/BLE_PROTOCOL.md#逐连接诊断) 默认不采集。适用于只接 DURA 和 Mac 的受控台架。Mac 仅轮询诊断，保留 DURA 自己选择的温度通道。无需让 Mac 写入心率或订阅温度。诊断以 BLE 连接为权限边界，同一 Mac 上复用连接的进程共享权限。不要同时运行多个读者。记录含心率和温度，留在本机。
+
+0.6.6 使用 35 字节 2141 v2，观察端 ATT MTU 至少 37。0.6.5 使用 32 字节 v1，至少 34。新工具可读两版，旧工具拒绝 v2。离线批量核对可用 `rider-link-trace --decode-stdin < frames.hex`，每行一个完整的 2141 HEX，输出 JSONL 中的 `mac_time` 是本次解码时间。对时请使用原始记录。
 
 在仓库根目录编译 [Mac 工具](../../tools/rider_link_trace.swift)。以下步骤只编译与离线自测，不启动蓝牙。
 
@@ -165,13 +167,13 @@ xcrun swiftc -swift-version 5 -module-cache-path "$out/modules" \
 2. 先确认采集进入等待另一连接或已连接状态。DURA 保持 VERTIX 2S 心率源，连接胸带并开始室内活动。按连接代次、句柄、连接时序和 `13 BPM` 写入交叉识别，不能仅凭句柄认定 DURA。若 DURA 已先连接，首次 `connection` 是开始观察的快照。分别核对 `000F`、`0012`、`0016`、`000E` 的实际读出和应答，不预设订阅组合。
 3. 保留 599→600 秒前后至少两个 FIT 周期。比较设备毫秒、采样序号、`payload_hex`、屏幕和原始 FIT。12 月 31 日 Mac 前后帧为 `15 FF 7F 40 0D 23 5F` → `15 90 0E 40 0D 23 5F`，只有 Core 两字节变化。新测以同期实际估值为准。仅 `tx_submit` 且 `result=0` 表示本地接受。若有 `tx_blocked`、提交错误或序号缺口，先检查重试和 `dropped`。指示成功可看 `indication_complete`，通知交付需对端日志或空口证据。
 4. 摘下后等待可信皮温撤回，跨两个记录周期检查旧皮温是否过期。重戴后确认先恢复 Skin，再累计 600 秒。必要时分两段采集并重新按键授权，每段不超过 20 分钟。结束诊断后再导出 LOG2。按真实心率及采样序号重新对齐。核心在屏幕和 FIT 139 都应随有效估值更新，缺失 Skin 不保留旧值，未声明的 HSI 不应显示或记录为有效数值。只通过其中一项不能判定兼容。
-5. 若断连、心率归属、撤回、旧 App 或资源占用异常，先关闭诊断并复测。保留记录，停止推广。需要镜像回退时重新核对目标、VM 起点和数据备份，获准后使用已验证的同板 0.6.4 恢复方案。不要跨越旧分区或假设 App 支持降级。
+5. 若断连、心率归属、撤回、旧 App 或资源占用异常，先关闭诊断并复测。保留记录，停止推广。需要镜像回退时重新核对目标、VM 起点和数据备份，获准后使用已核验的同板 0.6.5 恢复方案。不要跨越旧分区或假设 App 支持降级。
 
-**单变量对照，仅在有接收证据后使用。** [CORE BLE V2.2 表 2–4](https://github.com/CoreBodyTemp/CoreBodyTemp/blob/6e058de6205ce2fcd8f7a42274ceeb945ab744fa/CoreTemp%20BLE%20Service%20Specification.pdf) 定义了可选 HR，[实施说明 V3.3 §2.2、§5](https://github.com/CoreBodyTemp/CoreBodyTemp/blob/6e058de6205ce2fcd8f7a42274ceeb945ab744fa/CORE%20Connectivity%20Implementation%20Notes.pdf) 将自定义服务用于完整数据，HTS 可单独提供核心。若 DURA 确实使用 2101，且收到正确字节仍异常，可按 A→B→A 验证长度假设。A 为默认报文。B 在独立试验版仅省略 2101 Read/Notify 的可选 HR，清 b4 并移去末字节，例如 `05 90 0E 40 0D 23`，撤回为 `04 FF 7F 20`。HR 输入、质量和接收状态、模型、门槛、HTS、节拍及其他字段均不变。记录三个阶段的屏显和 FIT，异常立即回 A。若只用 HTS，则不做此试验。0.6.5 不包含 B，未向设备发送试验帧。
+**0.6.6 实验版核验**　核运行镜像的 SHA-256 和 `2A26`，串口实验标识为 `DURA-EXPERIMENT`。仅看版本无法辨别布局。以 2141 的 2101 实际提交为准，按[动态报文表](docs/BLE_PROTOCOL.md#广播与测量映射)检查 b1 和质量前的两字节。保留 HR 时，预热与就绪应为 `17` 开头的 9 字节，失去可信皮温应为 `16` 开头的 7 字节。不要将 Reserved 当作皮温。未提供 HSI 时记录任何异常显示和落盘值，不将它们用作训练依据。停止时等待 `close_acknowledged` 和 `capture_finished`（退出码 0），核对连接释放后再导出历史。
 
 ### DURA 2 骑行复测与 HEX 取证
 
-下表来自主机运行生产 GATT 发送路径，模拟心率 140 BPM、队列忙后恢复。时间是模拟开机毫秒数。此表只用于核对字段，实机数据需独立留存。
+下表为普通构建，来自主机运行生产 GATT 发送路径，模拟心率 140 BPM、队列忙后恢复。时间是模拟开机毫秒数。此表只用于核对字段，实机数据需独立留存。
 
 | 毫秒 | 状态 | 2101 Notify | 2A1C Indicate |
 |---:|---|---|---|
@@ -232,4 +234,4 @@ DURA 联调时，保存 `0x2102` 的写请求、结果指示、连接句柄和�
 orb -m jieli make -C apps/rider_core_temp/board/bd19 -j8 RIDER_PROFILE=v004 all
 ```
 
-烧录后按本说明连接串口，确认出现 Firmware Revision `0.6.5`、M601 初始化和 BLE 生命周期日志，并扫描到 `OCBT-T1`。连接调试 App 后至少连续观察 60 个 `M601 read` 序号：正常接线和稳定贴肤时 `status=0`、`crc=计算值/接收值` 应持续一致，不应再按固定周期出现 `status=2`；若仍有 CRC，记录对应 9 字节 `put_buf`、`bus_flags` 和供电波形后再判断外部上拉或硬件干扰。测试穿戴板电源键 PA1 时，按住至少 2 秒完成开机确认；运行中持续按住约 2 秒应进入关机快闪，随后执行软关机。
+烧录后按本说明连接串口，确认出现 Firmware Revision `0.6.6`、M601 初始化和 BLE 生命周期日志，并扫描到 `OCBT-T1`。连接调试 App 后至少连续观察 60 个 `M601 read` 序号：正常接线和稳定贴肤时 `status=0`、`crc=计算值/接收值` 应持续一致，不应再按固定周期出现 `status=2`；若仍有 CRC，记录对应 9 字节 `put_buf`、`bus_flags` 和供电波形后再判断外部上拉或硬件干扰。测试穿戴板电源键 PA1 时，按住至少 2 秒完成开机确认；运行中持续按住约 2 秒应进入关机快闪，随后执行软关机。

@@ -6,8 +6,8 @@
 #include "rider_core_temp.h"
 #include "rider_board_power.h"
 
-/* Flags, core, optional skin, Quality & State, optional HR. */
-#define RIDER_TEMP_CODEC_CORE_FRAME_MAX 7
+/* Flags, core, optional skin, experimental Reserved, Quality & State, optional HR. */
+#define RIDER_TEMP_CODEC_CORE_FRAME_MAX (7 + 2 * RIDER_DURA_EXPERIMENT)
 #define RIDER_TEMP_CODEC_STANDARD_FRAME_SIZE 5
 #define RIDER_TEMP_CODEC_DEBUG_PROTOCOL_VERSION 2
 #define RIDER_TEMP_CODEC_DEBUG_FRAME_SIZE 41

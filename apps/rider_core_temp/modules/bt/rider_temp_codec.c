@@ -69,6 +69,10 @@ uint16_t rider_encode_core_temperature_frame(
     } else {
         core_centi = 0x7fff;
     }
+#if RIDER_DURA_EXPERIMENT
+    flags |= 0x02;
+    required += 2;
+#endif
     /* Table 4 encodes reception independently of model use. */
     if (snapshot && snapshot->heart_rate_valid && snapshot->heart_rate) {
         flags |= 0x10;
@@ -89,6 +93,12 @@ uint16_t rider_encode_core_temperature_frame(
         frame[length++] = (uint8_t)skin;
         frame[length++] = (uint8_t)((uint16_t)skin >> 8);
     }
+#if RIDER_DURA_EXPERIMENT
+    /* Local test pattern, not a defined unknown value or an HSI reading.
+     * Keep b1 independent of Skin and HR withdrawal on both Read and Notify. */
+    frame[length++] = 0;
+    frame[length++] = 0;
+#endif
     frame[length++] = quality_state;
     if (flags & 0x10) {
         frame[length++] = snapshot->heart_rate;

@@ -67,10 +67,13 @@ class RiderCoreEstimatorTests(unittest.TestCase):
                 "-o",
                 str(executable),
             ]
-            subprocess.run(compile_command, check=True, cwd=ROOT)
-            completed = subprocess.run([str(executable)], check=True,
-                                       capture_output=True, text=True)
-            self.assertIn("rider_core_estimator host tests: OK", completed.stdout)
+            for experiment in (False, True):
+                with self.subTest(dura=experiment):
+                    flags = ["-DRIDER_DURA_EXPERIMENT=1"] if experiment else []
+                    subprocess.run([*compile_command, *flags], check=True, cwd=ROOT)
+                    completed = subprocess.run([str(executable)], check=True,
+                                               capture_output=True, text=True)
+                    self.assertIn("rider_core_estimator host tests: OK", completed.stdout)
 
 
 if __name__ == "__main__":

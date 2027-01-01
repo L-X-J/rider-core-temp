@@ -70,6 +70,9 @@ static void rider_app_start(void)
 #endif
     log_info("Firmware name: %s\n", RIDER_CORE_TEMP_NAME);
     log_info("Firmware version: %s\n", RIDER_CORE_TEMP_FIRMWARE_VERSION);
+#if RIDER_DURA_EXPERIMENT
+    log_info("DURA-EXPERIMENT: 2101 Reserved 0000, all peers\n");
+#endif
     clk_set("sys", BT_NORMAL_HZ);
     bt_pll_para(TCFG_CLOCK_OSC_HZ, clk_get("sys"), 0, 0);
     btstack_ble_start_before_init(&rider_ble_config, 0);

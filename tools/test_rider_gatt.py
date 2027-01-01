@@ -40,21 +40,35 @@ class RiderGattTests(unittest.TestCase):
             RIDER / "modules/bt/rider_history.c",
         ]
         cls.disabled = directory / "rider_gatt_disabled"
-        for switch, target in ((0, cls.disabled), (1, cls.executable)):
-            subprocess.run([*command, f"-DRIDER_LINK_TRACE_ENABLE={switch}", "-o", target],
+        cls.experiment = directory / "rider_gatt_dura"
+        cls.experiment_disabled = directory / "rider_gatt_dura_disabled"
+        for switch, default, experiment in ((0, cls.disabled, cls.experiment_disabled),
+                                            (1, cls.executable, cls.experiment)):
+            build = [*command, f"-DRIDER_LINK_TRACE_ENABLE={switch}"]
+            subprocess.run([*build, "-o", default], check=True, cwd=ROOT)
+            subprocess.run([*build, "-DRIDER_DURA_EXPERIMENT=1", "-o", experiment],
                            check=True, cwd=ROOT)
 
     def run_case(self, case):
-        completed = subprocess.run([self.executable, case], check=False,
-                                   capture_output=True, text=True, cwd=ROOT)
-        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-        self.assertIn(f"rider_gatt {case}: OK", completed.stdout)
+        for exe in (self.executable, self.experiment):
+            with self.subTest(build=exe.name):
+                completed = subprocess.run([exe, case], check=False,
+                                           capture_output=True, text=True, cwd=ROOT)
+                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+                self.assertIn(f"rider_gatt {case}: OK", completed.stdout)
 
     def test_trace_access_and_expiry(self):
         self.run_case("privacy")
 
     def test_trace_matches_peer_callbacks(self):
         self.run_case("trace")
+
+    def test_trace_full_payload_and_counters(self):
+        for exe in (self.executable, self.experiment):
+            frame = bytes.fromhex(subprocess.check_output([exe, "trace10"], text=True, cwd=ROOT))
+            self.assertEqual(len(frame), 35)
+            self.assertEqual(frame[12:19], bytes.fromhex("78 56 34 12 9e ff 0a"))
+            self.assertEqual(frame[29:], bytes.fromhex("01 01 02 01 f7 01"))
 
     def test_trace_off_preserves_profile_and_temperature(self):
         def profile(exe):
@@ -65,8 +79,11 @@ class RiderGattTests(unittest.TestCase):
         self.assertEqual(new[:len(old)-2], old[:-2])
         self.assertEqual(len(new) - len(old), 24 + 27 + 22)
         self.assertEqual(new[-2:], old[-2:])
-        self.assertIn(b"wire: OK", subprocess.check_output([self.disabled, "wire"], cwd=ROOT))
-        self.assertIn(b"control_busy: OK", subprocess.check_output([self.disabled, "control_busy"], cwd=ROOT))
+        self.assertEqual(profile(self.experiment), new)
+        self.assertEqual(profile(self.experiment_disabled), old)
+        for exe in (self.disabled, self.experiment_disabled):
+            self.assertIn(b"wire: OK", subprocess.check_output([exe, "wire"], cwd=ROOT))
+            self.assertIn(b"control_busy: OK", subprocess.check_output([exe, "control_busy"], cwd=ROOT))
 
     def test_read_notify_and_split_channels(self):
         self.run_case("wire")

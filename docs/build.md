@@ -104,6 +104,16 @@ CLion 打开仓库根目录，选择 [clion-ac632n-index](../CMakePresets.json)�
 | `OCBT-T1-<版本>.ufw` | 手机 App 选择的本地 OTA 包，保留文件名以便重启后对照设备版本 |
 | `SHA256SUMS` | 本次构建的文件摘要 |
 
+### DURA 实验构建
+
+仅供本地、已核实硬件的互操作测试。使用上文的无 USB 直通 x86_64 环境，并指定独立的输出目录。例如在已有工具链的 Mac 上运行以下命令。
+
+```sh
+orb -m jieli env JIELI_ROOT=/opt/jieli RIDER_DIST="$PWD/dist/local-ocbt-test" bash scripts/build-firmware.sh --dura-experiment
+```
+
+仅该选项设置 `RIDER_DURA_EXPERIMENT=1`。与登记模式互斥，在 GitHub Actions 中拒绝。产物单独保存在 `$RIDER_DIST/dura-experiment/`，目录存在时拒绝覆盖。保留 UFW 的型号版本文件名和本次离线打包的 USB 输入。实验标识见启动日志和[同步诊断](../apps/rider_core_temp/DEBUG.md#无串口链路诊断)。仅限隔离测试，勿上传至发布目录。任何已刷入版本都不得再用于不同内容的镜像。去掉参数即可恢复普通 2101 策略，重新发包前先分配新版本。
+
 ### Flash 分区
 
 0.5.0 引入 64 KiB 循环日志。下表记录 512 KiB 板上这一版的离线打包结果，区间左闭右开。后续版本以对应构建日志为准。

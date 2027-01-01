@@ -11,7 +11,11 @@
 #error "Link trace requires exactly one observer and one other link"
 #endif
 
-enum { FRAME = 32, CAPACITY = 12, VERSION = 0x10 };
+/* v2 keeps the 19-byte header, then the full payload and three LE counters. */
+enum {
+    PAYLOAD = 19, COUNTERS = PAYLOAD + RIDER_TRACE_PAYLOAD_MAX,
+    FRAME = COUNTERS + 6, CAPACITY = 12, VERSION = 0x20
+};
 
 /* No flash, recorder timer or extra notifications. Keep only a short burst
  * between polls. Never collect anything before local confirmation. */
@@ -95,16 +99,16 @@ static void header(uint8_t *p, enum rider_trace_kind kind)
     put16(p + 4, trace.other);
     put16(p + 6, trace.number);
     put32(p + 8, sys_timer_get_ms());
-    put16(p + 26, trace.blocked);
-    put16(p + 28, trace.failed);
-    put16(p + 30, trace.dropped);
+    put16(p + COUNTERS, trace.blocked);
+    put16(p + COUNTERS + 2, trace.failed);
+    put16(p + COUNTERS + 4, trace.dropped);
 }
 
 void rider_trace_event(uint16_t peer, enum rider_trace_kind kind, uint8_t attr,
                        int result, uint32_t sequence, uint8_t offset,
                        const uint8_t *value, uint16_t len)
 {
-    if (!peer || peer != trace.other || len > 7 || (len && !value)) {
+    if (!peer || peer != trace.other) {
         return;
     }
     rider_trace_expire();
@@ -116,6 +120,12 @@ void rider_trace_event(uint16_t peer, enum rider_trace_kind kind, uint8_t attr,
     } else if (kind == TRACE_TX && result) {
         increment(&trace.failed);
     }
+    ++trace.number;
+    if (len > RIDER_TRACE_PAYLOAD_MAX || (len && !value) || offset > 15) {
+        /* Leave an observable gap instead of reporting a truncated packet. */
+        increment(&trace.dropped);
+        return;
+    }
     if (trace.count == CAPACITY) {
         trace.head = (trace.head + 1) % CAPACITY;
         --trace.count;
@@ -123,14 +133,13 @@ void rider_trace_event(uint16_t peer, enum rider_trace_kind kind, uint8_t attr,
     }
     uint8_t *p = trace.queue[(trace.head + trace.count) % CAPACITY];
     ++trace.count;
-    ++trace.number;
     header(p, kind);
     p[2] = attr;
     put32(p + 12, sequence);
     put16(p + 16, result);
     p[18] = (offset << 4) | len;
     if (len) {
-        memcpy(p + 19, value, len);
+        memcpy(p + PAYLOAD, value, len);
     }
 }
 
